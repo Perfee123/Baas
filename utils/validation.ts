@@ -1,0 +1,123 @@
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface PasswordChecklist {
+  minLength: boolean;
+  hasUppercase: boolean;
+  hasNumberOrSymbol: boolean;
+  isValid: boolean;
+}
+
+/**
+ * Evaluates live password requirements for Create Account.
+ */
+export function getPasswordChecklist(password: string): PasswordChecklist {
+  const minLength = password.length >= 8;
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasNumberOrSymbol = /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password);
+  return {
+    minLength,
+    hasUppercase,
+    hasNumberOrSymbol,
+    isValid: minLength && hasUppercase && hasNumberOrSymbol,
+  };
+}
+
+/**
+ * Validates an email address and returns an error message or null.
+ */
+export function validateEmail(email: string): string | null {
+  const trimmed = email.trim();
+  if (!trimmed) {
+    return 'Please enter your email address.';
+  }
+  if (!EMAIL_REGEX.test(trimmed)) {
+    return 'Please enter a valid email address.';
+  }
+  return null;
+}
+
+/**
+ * Validates password for sign in or sign up (enforcing all checklist rules on sign up).
+ */
+export function validatePassword(password: string, isSignUp = false): string | null {
+  if (!password) {
+    return 'Please enter your password.';
+  }
+  if (isSignUp) {
+    const check = getPasswordChecklist(password);
+    if (!check.isValid) {
+      return 'Please satisfy all password requirements below.';
+    }
+  }
+  return null;
+}
+
+/**
+ * Validates a full name for onboarding.
+ */
+export function validateFullName(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return 'Please enter your full name.';
+  }
+  if (trimmed.length < 2) {
+    return 'Please enter at least 2 characters for your name.';
+  }
+  return null;
+}
+
+/**
+ * Extracts raw 9 local Sri Lankan digits from user input.
+ */
+export function normalizeSriLankaDigits(input: string): string {
+  let digits = input.replace(/\D/g, '');
+  if (digits.startsWith('94')) {
+    digits = digits.slice(2);
+  }
+  if (digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  return digits.slice(0, 9);
+}
+
+/**
+ * Formats 9 local digits as "77 123 4567" for display inside the +94 input.
+ */
+export function formatSriLankaLocalInput(input: string): string {
+  const digits = normalizeSriLankaDigits(input);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 5) return `${digits.slice(0, 2)} ${digits.slice(2)}`;
+  return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}`;
+}
+
+/**
+ * Converts user-entered Sri Lankan phone input to E.164 format (+94XXXXXXXXX).
+ */
+export function toSriLankaE164(input: string): string {
+  const digits = normalizeSriLankaDigits(input);
+  return `+94${digits}`;
+}
+
+/**
+ * Validates Sri Lankan phone number (9 digits after +94).
+ */
+export function validateSriLankaPhone(input: string): string | null {
+  const digits = normalizeSriLankaDigits(input);
+  if (!digits) {
+    return 'Please enter your Sri Lankan phone number.';
+  }
+  if (digits.length !== 9) {
+    return 'Enter 9 digits after +94 (e.g. 77 123 4567).';
+  }
+  if (!/^[1-9]\d{8}$/.test(digits)) {
+    return 'Please enter a valid Sri Lankan phone number.';
+  }
+  return null;
+}
+
+/**
+ * Formats an LKR numeric amount cleanly (e.g., "LKR 2,200").
+ */
+export function formatLkr(amount: number): string {
+  return `LKR ${Math.round(amount).toLocaleString('en-LK')}`;
+}
