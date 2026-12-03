@@ -1,323 +1,769 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import {
-  ArrowLeft,
-  CheckCircle2,
+  BadgeCheck,
+  Calendar,
+  Check,
+  ChevronRight,
   Clock,
+  CreditCard,
+  Download,
+  ExternalLink,
   FileText,
+  MapPin,
+  MessageSquare,
   Search,
-  Send,
+  Tag,
+  X,
 } from 'lucide-react-native';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import {
+  type ChatThreadItem,
+  type CustomerJobItem,
+  useAppState,
+} from '@/context/AppStateContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { hapticLight, hapticSuccess } from '@/utils/haptics';
+import { generateAndSharePdf } from '@/utils/pdfGenerator';
+import { formatLkr } from '@/utils/validation';
 
-interface ChatThread {
-  id: string;
-  workerName: string;
-  role: string;
-  avatarUrl: string;
-  lastMessage: string;
-  time: string;
-  unread: number;
-  status: 'active' | 'completed';
-  etaText?: string;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+function HappeningNowCard({
+  thread,
+  job,
+  estTotal,
+  isPaid,
+  isCarousel,
+  cardWidth,
+  eyebrowLabel,
+  inProgressLabel,
+  paidLiveLabel,
+  gigAndInvoiceLabel,
+  onPress,
+}: {
+  thread: ChatThreadItem;
+  job?: CustomerJobItem;
+  estTotal: number;
+  isPaid: boolean;
+  isCarousel: boolean;
+  cardWidth: number;
+  index: number;
+  eyebrowLabel: string;
+  inProgressLabel: string;
+  paidLiveLabel: string;
+  gigAndInvoiceLabel: string;
+  onPress: () => void;
+}) {
+  const scale = useSharedValue(1);
+  const beacon = useSharedValue(0);
+
+  useEffect(() => {
+    beacon.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 1000, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+  }, [beacon]);
+
+  const cardPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const beaconRingStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + beacon.value * 0.55 }],
+    opacity: 0.45 - beacon.value * 0.4,
+  }));
+
+  return (
+    <AnimatedPressable
+      onPress={() => {
+        hapticLight();
+        onPress();
+      }}
+      onPressIn={() => {
+        scale.value = withTiming(0.985, { duration: 70 });
+      }}
+      onPressOut={() => {
+        scale.value = withTiming(1, { duration: 90 });
+      }}
+      style={[
+        styles.liveCard,
+        isCarousel && { width: cardWidth, marginBottom: 0 },
+        cardPressStyle,
+      ]}>
+      <View style={styles.liveHeaderStrip}>
+        <View style={styles.liveEyebrowRow}>
+          <View style={styles.liveBeaconSlot}>
+            <Animated.View style={[styles.liveBeaconRing, beaconRingStyle]} />
+            <View style={styles.liveBeaconCore} />
+          </View>
+          <Text style={styles.liveEyebrow}>{eyebrowLabel}</Text>
+        </View>
+
+        <View style={styles.liveHeaderRight}>
+          <View style={[styles.inProgressPill, isPaid && styles.paidPill]}>
+            <Text style={styles.inProgressText}>
+              {isPaid ? paidLiveLabel : inProgressLabel}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.liveCardBody}>
+        <View style={styles.liveWorkerRow}>
+          <View style={styles.liveAvatarWrap}>
+            <Image
+              source={{ uri: thread.workerAvatar }}
+              style={styles.liveAvatar}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+            />
+            <View style={styles.liveOnlineBadge} />
+          </View>
+
+          <View style={styles.liveWorkerMeta}>
+            <Text numberOfLines={1} style={styles.liveName}>
+              {job?.title ?? thread.workerName}
+            </Text>
+            <View style={styles.liveWorkerSubRow}>
+              <Text numberOfLines={1} style={styles.liveRole}>
+                {thread.workerName} • {thread.workerRole}
+              </Text>
+              <BadgeCheck size={13} color={Colors.primaryBright} />
+            </View>
+          </View>
+
+          <View style={styles.livePriceBadge}>
+            <Text style={styles.livePriceText}>{formatLkr(estTotal)}</Text>
+          </View>
+        </View>
+
+        <View style={styles.etaBox}>
+          <Clock size={14} color={Colors.success} />
+          <Text numberOfLines={1} style={styles.etaText}>
+            {thread.etaText}
+          </Text>
+          <View style={styles.liveInvoiceHint}>
+            <FileText size={12} color={Colors.primary} />
+            <Text style={styles.liveInvoiceHintText}>{gigAndInvoiceLabel}</Text>
+            <ChevronRight size={13} color={Colors.primary} />
+          </View>
+        </View>
+      </View>
+    </AnimatedPressable>
+  );
 }
 
-const INITIAL_THREADS: ChatThread[] = [
-  {
-    id: 't-1',
-    workerName: 'Saman Kumara',
-    role: 'Master Electrician',
-    avatarUrl:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
-    lastMessage: 'Sent an approval request for MCB breaker replacement.',
-    time: '10:52 AM',
-    unread: 1,
-    status: 'active',
-    etaText: 'Arriving in 15 mins',
-  },
-  {
-    id: 't-2',
-    workerName: 'Dinesh Karunaratne',
-    role: 'AC Technician',
-    avatarUrl:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
-    lastMessage: 'I will bring R32 refrigerant gauge tomorrow morning.',
-    time: 'Yesterday',
-    unread: 0,
-    status: 'active',
-  },
-  {
-    id: 't-3',
-    workerName: 'Nimal Jayawardena',
-    role: 'Master Plumber',
-    avatarUrl:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
-    lastMessage: 'Thanks for the review! Reach out anytime.',
-    time: 'Mon',
-    unread: 0,
-    status: 'completed',
-  },
-];
-
 export default function ChatsScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const { language, t } = useLanguage();
+  const { threads, jobs } = useAppState();
+
   const [segment, setSegment] = useState<'active' | 'completed'>('active');
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [activeThread, setActiveThread] = useState<ChatThread | null>(null);
-  const [approvalDecision, setApprovalDecision] = useState<'pending' | 'approved' | 'declined'>(
-    'pending'
+  const [selectedLiveThread, setSelectedLiveThread] = useState<ChatThreadItem | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfDone, setPdfDone] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setSearchOpen(false);
+        setQuery('');
+        setSelectedLiveThread(null);
+      };
+    }, [])
   );
-  const [draft, setDraft] = useState('');
-  const [sentMessages, setSentMessages] = useState<string[]>([]);
 
-  const visibleThreads = INITIAL_THREADS.filter((t) => {
-    if (t.status !== segment) return false;
-    if (!query.trim()) return true;
+  const visibleThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return t.workerName.toLowerCase().includes(q) || t.lastMessage.toLowerCase().includes(q);
-  });
+    return threads.filter((item) => {
+      if (item.status !== segment) return false;
+      if (!q) return true;
+      return (
+        item.workerName.toLowerCase().includes(q) ||
+        item.lastMessage.toLowerCase().includes(q) ||
+        item.workerRole.toLowerCase().includes(q)
+      );
+    });
+  }, [query, segment, threads]);
 
-  const activeJob = INITIAL_THREADS.find((t) => t.status === 'active' && t.etaText);
+  const liveThreads = useMemo(
+    () => threads.filter((item) => item.status === 'active' && Boolean(item.etaText)),
+    [threads]
+  );
 
-  const handleSend = () => {
-    const clean = draft.trim();
-    if (!clean) return;
-    setSentMessages((prev) => [...prev, clean]);
-    setDraft('');
+  const selectedJob: CustomerJobItem | null = useMemo(() => {
+    if (!selectedLiveThread) return null;
+    return (
+      jobs.find((j) => j.id === selectedLiveThread.jobId) ??
+      jobs.find((j) => j.workerId === selectedLiveThread.workerId && j.status !== 'completed') ??
+      null
+    );
+  }, [jobs, selectedLiveThread]);
+
+  const selectedInvoice = useMemo(() => {
+    if (!selectedLiveThread) return null;
+    const approvalCard = [...selectedLiveThread.messages]
+      .reverse()
+      .find((m) => m.type === 'approval_card' && m.approval)?.approval;
+
+    const baseLabor = selectedJob
+      ? selectedJob.hourlyRateLkr * selectedJob.estimatedHours
+      : approvalCard?.baseRateLkr ?? 2000;
+    const estimatedHours = selectedJob?.estimatedHours ?? approvalCard?.estimatedHours ?? 1;
+    const hourlyRate = selectedJob?.hourlyRateLkr ?? Math.round(baseLabor / Math.max(1, estimatedHours));
+    const lineItems =
+      approvalCard?.items && approvalCard.items.length > 0
+        ? approvalCard.items
+        : selectedJob && selectedJob.upfrontMaterialLkr > 0
+          ? [{ name: 'Approved Materials', priceLkr: selectedJob.upfrontMaterialLkr }]
+          : [];
+    const materialsTotal = lineItems.reduce((sum, item) => sum + item.priceLkr, 0);
+    const boost = selectedJob?.priorityBoostLkr ?? 0;
+    const subtotal = baseLabor + materialsTotal + boost;
+    const tax = Math.round(subtotal * 0.05);
+    const total = subtotal + tax;
+    const isPaid =
+      selectedJob?.paymentStatus === 'paid' || selectedJob?.paymentStatus === 'cash_deposited';
+
+    return {
+      invoiceId: `INV-${(selectedJob?.id ?? selectedLiveThread.jobId).slice(-6).toUpperCase()}`,
+      baseLabor,
+      estimatedHours,
+      hourlyRate,
+      lineItems,
+      materialsTotal,
+      boost,
+      tax,
+      total,
+      isPaid,
+      paymentLabel:
+        selectedJob?.paymentStatus === 'paid'
+          ? t('paidViaCard')
+          : selectedJob?.paymentStatus === 'cash_deposited'
+            ? t('cashSettlement')
+            : t('paymentPending'),
+    };
+  }, [selectedJob, selectedLiveThread, t]);
+
+  const closeSearch = () => {
+    setQuery('');
+    setSearchOpen(false);
+  };
+
+  const openFullScreenChat = (threadId: string) => {
+    setSelectedLiveThread(null);
+    router.push({
+      pathname: '/chat/[id]',
+      params: { id: threadId },
+    });
+  };
+
+  const handleShareLiveInvoice = async () => {
+    if (!selectedLiveThread || !selectedInvoice) return;
+    setPdfError(null);
+    setDownloadingPdf(true);
+    try {
+      const lineItems = [
+        {
+          label: `Base Labor (${selectedInvoice.estimatedHours} hr × ${formatLkr(selectedInvoice.hourlyRate)}/hr)`,
+          amountLkr: selectedInvoice.baseLabor,
+        },
+        ...selectedInvoice.lineItems.map((it) => ({ label: it.name, amountLkr: it.priceLkr })),
+        ...(selectedInvoice.boost > 0
+          ? [{ label: 'Priority Dispatch Boost', amountLkr: selectedInvoice.boost }]
+          : []),
+        { label: 'Tax & Service Levy (5%)', amountLkr: selectedInvoice.tax },
+      ];
+      const result = await generateAndSharePdf({
+        kind: 'invoice',
+        documentId: selectedInvoice.invoiceId,
+        title: selectedJob?.title ?? `${selectedLiveThread.workerRole} Visit`,
+        categoryName: selectedJob?.categoryName ?? selectedLiveThread.workerRole,
+        workerName: selectedLiveThread.workerName,
+        workerRole: selectedLiveThread.workerRole,
+        address: selectedJob?.address,
+        scheduledLabel: selectedJob
+          ? `${selectedJob.scheduledDateLabel} • ${selectedJob.scheduledTimeLabel}`
+          : 'Today',
+        paymentMethodLabel:
+          selectedJob?.paymentMethod === 'stripe'
+            ? 'Card (Stripe)'
+            : selectedJob?.paymentMethod === 'cash'
+              ? 'Cash'
+              : 'Pending Selection',
+        paymentStatusLabel: selectedInvoice.isPaid ? 'PAID' : 'DUE',
+        lineItems,
+        totalLkr: selectedInvoice.total,
+        notes: selectedJob?.description,
+      });
+      if (result.error) {
+        setPdfError(result.error);
+      } else {
+        setPdfDone(true);
+        hapticSuccess();
+      }
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const renderLiveCard = (thread: ChatThreadItem, isCarousel: boolean, index: number) => {
+    const job = jobs.find((j) => j.id === thread.jobId);
+    const approvalCard = [...thread.messages]
+      .reverse()
+      .find((m) => m.type === 'approval_card' && m.approval)?.approval;
+    const baseSubtotal = job
+      ? job.hourlyRateLkr * job.estimatedHours + job.upfrontMaterialLkr + job.priorityBoostLkr
+      : approvalCard?.totalEstimateLkr ?? 2500;
+    const estTotal = baseSubtotal + Math.round(baseSubtotal * 0.05);
+    const isPaid = job?.paymentStatus === 'paid' || job?.paymentStatus === 'cash_deposited';
+
+    return (
+      <HappeningNowCard
+        key={thread.id}
+        thread={thread}
+        job={job}
+        estTotal={estTotal}
+        isPaid={isPaid}
+        isCarousel={isCarousel}
+        cardWidth={Math.min(316, windowWidth - 64)}
+        index={index}
+        eyebrowLabel={t('happeningNow')}
+        inProgressLabel={t('inProgress')}
+        paidLiveLabel={t('paidLiveBadge')}
+        gigAndInvoiceLabel={t('gigAndInvoiceHint')}
+        onPress={() => {
+          setPdfError(null);
+          setPdfDone(false);
+          setSelectedLiveThread(thread);
+        }}
+      />
+    );
   };
 
   return (
     <View style={[styles.safeArea, { paddingTop: insets.top }]}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 110 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 108 }]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
-          <Text style={styles.heading}>Chats</Text>
+          <Text style={styles.heading}>{t('chatsTitle')}</Text>
           <Pressable
-            onPress={() => setSearchOpen((prev) => !prev)}
-            style={styles.searchBtn}
+            onPress={() => {
+              hapticLight();
+              setSearchOpen(true);
+            }}
+            disabled={searchOpen}
+            style={[styles.searchBtn, searchOpen && styles.searchBtnHidden]}
             hitSlop={8}>
             <Search size={18} color={Colors.textPrimary} strokeWidth={2} />
           </Pressable>
         </View>
 
         {searchOpen ? (
-          <View style={styles.searchInputWrap}>
-            <Search size={16} color={Colors.textSecondary} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search conversations..."
-              placeholderTextColor={Colors.textTertiary}
-              cursorColor={Colors.textPrimary}
-              selectionColor="rgba(17, 24, 39, 0.22)"
-              style={styles.searchInput}
-            />
+          <View style={styles.searchRowOuter}>
+            <View style={styles.searchInputWrap}>
+              <Search size={16} color={Colors.textSecondary} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder={t('searchConversationsPlaceholder')}
+                placeholderTextColor={Colors.textMuted}
+                cursorColor={Colors.primaryBright}
+                selectionColor="rgba(37, 99, 235, 0.22)"
+                autoFocus
+                returnKeyType="search"
+                style={styles.searchInput}
+              />
+              {query.length > 0 ? (
+                <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                  <X size={15} color={Colors.textSecondary} />
+                </Pressable>
+              ) : null}
+            </View>
+            <Pressable onPress={closeSearch} hitSlop={8}>
+              <Text style={styles.cancelSearchText}>{t('cancel')}</Text>
+            </Pressable>
           </View>
         ) : null}
 
-        <View style={styles.segmented}>
-          <Pressable
-            onPress={() => setSegment('active')}
-            style={[styles.segmentPill, segment === 'active' && styles.segmentPillActive]}>
-            <Text
-              style={[
-                styles.segmentText,
-                segment === 'active' && styles.segmentTextActive,
-              ]}>
-              Active
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setSegment('completed')}
-            style={[styles.segmentPill, segment === 'completed' && styles.segmentPillActive]}>
-            <Text
-              style={[
-                styles.segmentText,
-                segment === 'completed' && styles.segmentTextActive,
-              ]}>
-              Completed
-            </Text>
-          </Pressable>
+        <View style={styles.segmentWrap}>
+          <SegmentedControl
+            value={segment}
+            onChange={setSegment}
+            options={[
+              { key: 'active', label: t('activeTab') },
+              { key: 'completed', label: t('completedTab') },
+            ]}
+          />
         </View>
 
-        {segment === 'active' && activeJob ? (
-          <Pressable
-            onPress={() => setActiveThread(activeJob)}
-            style={styles.liveCard}>
-            <View style={styles.liveTop}>
-              <View style={styles.liveEyebrowRow}>
-                <Clock size={13} color={Colors.textSecondary} />
-                <Text style={styles.liveEyebrow}>HAPPENING NOW</Text>
-              </View>
-              <View style={styles.inProgressPill}>
-                <Text style={styles.inProgressText}>IN PROGRESS</Text>
-              </View>
-            </View>
-
-            <View style={styles.liveWorkerRow}>
-              <Image source={{ uri: activeJob.avatarUrl }} style={styles.liveAvatar} />
-              <View style={styles.liveWorkerMeta}>
-                <Text style={styles.liveName}>{activeJob.workerName}</Text>
-                <Text style={styles.liveRole}>{activeJob.role}</Text>
-              </View>
-            </View>
-
-            <View style={styles.etaBox}>
-              <View style={styles.etaDot} />
-              <Text style={styles.etaText}>{activeJob.etaText}</Text>
-            </View>
-          </Pressable>
+        {segment === 'active' && liveThreads.length > 0 ? (
+          liveThreads.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.liveCarousel}
+              style={styles.liveCarouselWrap}>
+              {liveThreads.map((lt, idx) => renderLiveCard(lt, true, idx))}
+            </ScrollView>
+          ) : (
+            renderLiveCard(liveThreads[0], false, 0)
+          )
         ) : null}
 
-        <Text style={styles.sectionTitle}>Messages</Text>
+        <Text style={styles.sectionTitle}>{t('messagesSection')}</Text>
 
-        <View style={styles.threadList}>
-          {visibleThreads.map((thread) => (
-            <Pressable
-              key={thread.id}
-              onPress={() => setActiveThread(thread)}
-              style={styles.threadRow}>
-              <Image source={{ uri: thread.avatarUrl }} style={styles.threadAvatar} />
-              <View style={styles.threadMeta}>
-                <View style={styles.threadTopLine}>
-                  <Text style={styles.threadName}>{thread.workerName}</Text>
-                  <Text style={styles.threadTime}>{thread.time}</Text>
-                </View>
-                <View style={styles.threadBottomLine}>
-                  <Text numberOfLines={1} style={styles.threadPreview}>
-                    {thread.lastMessage}
+        {visibleThreads.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <MessageSquare size={24} color={Colors.primaryBright} />
+            <Text style={styles.emptyTitle}>
+              {query.trim() ? t('noMatchingChats') : t('noConversationsYet')}
+            </Text>
+            <Text style={styles.emptyBody}>
+              {query.trim()
+                ? `“${query.trim()}”`
+                : t('noConversationsBody')}
+            </Text>
+            {searchOpen || query.trim() ? (
+              <Pressable onPress={closeSearch} style={styles.exitSearchChip}>
+                <Text style={styles.exitSearchChipText}>{t('backToAllChats')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : (
+          <View style={styles.threadList}>
+            {visibleThreads.map((thread) => (
+              <Pressable
+                key={thread.id}
+                onPress={() => {
+                  hapticLight();
+                  openFullScreenChat(thread.id);
+                }}
+                style={({ pressed }) => [
+                  styles.threadRow,
+                  pressed && styles.threadRowPressed,
+                ]}>
+                <View style={styles.threadAvatarWrap}>
+                  <Text style={styles.threadAvatarInitials}>
+                    {thread.workerName.slice(0, 2).toUpperCase()}
                   </Text>
-                  {thread.unread > 0 ? (
-                    <View style={styles.unreadBadge}>
-                      <Text style={styles.unreadText}>{thread.unread}</Text>
-                    </View>
-                  ) : null}
+                  <Image
+                    source={{ uri: thread.workerAvatar }}
+                    style={styles.threadAvatar}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={0}
+                  />
                 </View>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+                <View style={styles.threadMeta}>
+                  <View style={styles.threadTopLine}>
+                    <Text numberOfLines={1} style={styles.threadName}>
+                      {thread.workerName}
+                    </Text>
+                    <Text style={styles.threadTime}>{thread.lastTime}</Text>
+                  </View>
+                  <View style={styles.threadBottomLine}>
+                    <Text numberOfLines={1} style={styles.threadPreview}>
+                      {thread.lastMessage}
+                    </Text>
+                    {thread.unread > 0 ? (
+                      <View style={styles.unreadBadge}>
+                        <Text style={styles.unreadText}>{thread.unread}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
       </ScrollView>
 
-      {/* In-Chat Conversation & Approval Card Modal */}
-      <Modal
-        visible={activeThread !== null}
-        animationType="slide"
-        onRequestClose={() => setActiveThread(null)}>
-        <KeyboardAvoidingView
-          style={[styles.chatRoot, { paddingTop: insets.top }]}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}>
-          <View style={styles.chatHeader}>
-            <Pressable
-              onPress={() => setActiveThread(null)}
-              style={styles.chatBackBtn}
-              hitSlop={8}>
-              <ArrowLeft size={20} color={Colors.textPrimary} />
-            </Pressable>
-            {activeThread ? (
-              <View style={styles.chatHeaderCenter}>
-                <Image source={{ uri: activeThread.avatarUrl }} style={styles.chatHeaderAvatar} />
-                <View>
-                  <Text style={styles.chatHeaderName}>{activeThread.workerName}</Text>
-                  <Text style={styles.chatHeaderRole}>{activeThread.role}</Text>
-                </View>
-              </View>
-            ) : null}
-            <View style={{ width: 40 }} />
+      {/* Happening Right Now: Live Gig & Invoice Sheet */}
+      <BottomSheetModal
+        visible={selectedLiveThread !== null}
+        onClose={() => {
+          setPdfError(null);
+          setSelectedLiveThread(null);
+        }}
+        sheetStyle={styles.sheetInner}>
+        <View style={styles.modalHeader}>
+          <View style={styles.modalTitleRow}>
+            <View style={styles.liveDotLg} />
+            <Text style={styles.modalTitle}>{t('liveGigInvoice')}</Text>
           </View>
+          <Pressable
+            onPress={() => {
+              setPdfError(null);
+              setSelectedLiveThread(null);
+            }}
+            style={styles.modalClose}
+            hitSlop={8}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
 
-          <ScrollView
-            style={styles.chatMessages}
-            contentContainerStyle={styles.chatMessagesContent}
-            showsVerticalScrollIndicator={false}>
-            <View style={styles.bubbleIncoming}>
-              <Text style={styles.bubbleIncomingText}>
-                Hello! I received your booking. Sending over the material estimate for approval.
-              </Text>
-            </View>
-
-            <View style={styles.approvalCard}>
-              <View style={styles.approvalHeader}>
-                <FileText size={16} color={Colors.textPrimary} strokeWidth={2} />
-                <Text style={styles.approvalTitle}>Approval Request</Text>
-              </View>
-
-              <View style={styles.approvalLine}>
-                <Text style={styles.approvalKey}>Base Hourly Rate</Text>
-                <Text style={styles.approvalVal}>LKR 2,200/hr</Text>
-              </View>
-              <View style={styles.approvalLine}>
-                <Text style={styles.approvalKey}>Optional Materials</Text>
-                <Text style={styles.approvalVal}>LKR 850 (MCB Breaker)</Text>
-              </View>
-
-              {approvalDecision === 'pending' ? (
-                <View style={styles.approvalActions}>
-                  <Pressable
-                    onPress={() => setApprovalDecision('declined')}
-                    style={styles.denyBtn}>
-                    <Text style={styles.denyText}>Decline</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setApprovalDecision('approved')}
-                    style={styles.approveBtn}>
-                    <Text style={styles.approveText}>Approve</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={styles.decisionPill}>
-                  <CheckCircle2
-                    size={15}
-                    color={approvalDecision === 'approved' ? Colors.success : Colors.error}
-                  />
-                  <Text style={styles.decisionText}>
-                    {approvalDecision === 'approved' ? 'Approved' : 'Declined'}
+        {selectedLiveThread && selectedInvoice ? (
+          <>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={styles.sheetScrollContainer}
+              contentContainerStyle={styles.sheetScroll}>
+              {/* Live Status & ETA Banner */}
+              <View style={styles.liveBanner}>
+                <View style={styles.liveBannerLeft}>
+                  <Clock size={15} color={Colors.primary} />
+                  <Text style={styles.liveBannerText}>
+                    {selectedLiveThread.etaText}
                   </Text>
                 </View>
-              )}
-            </View>
-
-            {sentMessages.map((msg, idx) => (
-              <View key={idx} style={styles.bubbleOutgoing}>
-                <Text style={styles.bubbleOutgoingText}>{msg}</Text>
+                <View
+                  style={[
+                    styles.statusChip,
+                    selectedInvoice.isPaid && styles.statusChipPaid,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.statusChipText,
+                      selectedInvoice.isPaid && styles.statusChipTextPaid,
+                    ]}>
+                    {selectedInvoice.paymentLabel}
+                  </Text>
+                </View>
               </View>
-            ))}
-          </ScrollView>
 
-          <View
-            style={[
-              styles.composerRow,
-              { paddingBottom: Math.max(12, insets.bottom + 8) },
-            ]}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Type a message..."
-              placeholderTextColor={Colors.textTertiary}
-              cursorColor={Colors.textPrimary}
-              selectionColor="rgba(17, 24, 39, 0.22)"
-              style={styles.composerInput}
-            />
-            <Pressable onPress={handleSend} style={styles.sendBtn}>
-              <Send size={17} color={Colors.textInverse} strokeWidth={2.1} />
-            </Pressable>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+              {/* Assigned Pro Row */}
+              <Pressable
+                onPress={() => {
+                  const workerId = selectedLiveThread.workerId;
+                  setSelectedLiveThread(null);
+                  router.push({ pathname: '/worker/[id]', params: { id: workerId } });
+                }}
+                style={styles.workerSheetCard}>
+                <Image
+                  source={{ uri: selectedLiveThread.workerAvatar }}
+                  style={styles.workerSheetAvatar}
+                  contentFit="cover"
+                />
+                <View style={styles.workerSheetMeta}>
+                  <View style={styles.workerSheetNameRow}>
+                    <Text numberOfLines={1} style={styles.workerSheetName}>
+                      {selectedLiveThread.workerName}
+                    </Text>
+                    <BadgeCheck size={15} color={Colors.primaryBright} />
+                  </View>
+                  <Text numberOfLines={1} style={styles.workerSheetRole}>
+                    {selectedLiveThread.workerRole}
+                  </Text>
+                </View>
+                <View style={styles.profileLinkChip}>
+                  <Text style={styles.profileLinkText}>{t('profileShort')}</Text>
+                  <ChevronRight size={13} color={Colors.primary} />
+                </View>
+              </Pressable>
+
+              {/* Gig Details Card */}
+              <View style={styles.detailCard}>
+                <Text style={styles.detailSectionEyebrow}>{t('gigDetailsEyebrow')}</Text>
+                <Text style={styles.detailTitle}>
+                  {selectedJob?.title ?? `${selectedLiveThread.workerRole}`}
+                </Text>
+                {selectedJob?.description ? (
+                  <Text style={styles.detailDesc}>{selectedJob.description}</Text>
+                ) : null}
+
+                <View style={styles.detailChipsRow}>
+                  <View style={styles.detailChip}>
+                    <Tag size={12} color={Colors.primary} />
+                    <Text style={styles.detailChipText}>
+                      {getCategoryLabel(
+                        (selectedJob?.categoryName ?? selectedLiveThread.workerRole)
+                          .toLowerCase()
+                          .replace(/\s+/g, '-'),
+                        selectedJob?.categoryName ?? selectedLiveThread.workerRole,
+                        language
+                      )}
+                    </Text>
+                  </View>
+                  <View style={styles.detailChip}>
+                    <Calendar size={12} color={Colors.primary} />
+                    <Text style={styles.detailChipText}>
+                      {selectedJob
+                        ? `${selectedJob.scheduledDateLabel} • ${selectedJob.scheduledTimeLabel}`
+                        : t('todayUpper')}
+                    </Text>
+                  </View>
+                </View>
+
+                {selectedJob?.address ? (
+                  <View style={styles.detailAddressRow}>
+                    <MapPin size={14} color={Colors.textSecondary} />
+                    <Text style={styles.detailAddressText}>
+                      {selectedJob.address}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Itemized Invoice Breakdown */}
+              <View style={styles.invoiceCard}>
+                <View style={styles.invoiceHeaderRow}>
+                  <Text style={styles.detailSectionEyebrow}>{t('itemizedInvoiceEyebrow')}</Text>
+                  <Text style={styles.invoiceIdText}>{selectedInvoice.invoiceId}</Text>
+                </View>
+
+                <View style={styles.invRow}>
+                  <Text style={styles.invKey}>
+                    {t('baseRateLabel')} ({selectedInvoice.estimatedHours} {t('hrsUnit')} ×{' '}
+                    {formatLkr(selectedInvoice.hourlyRate)})
+                  </Text>
+                  <Text style={styles.invVal}>
+                    {formatLkr(selectedInvoice.baseLabor)}
+                  </Text>
+                </View>
+
+                {selectedInvoice.lineItems.map((item) => (
+                  <View key={item.name} style={styles.invRow}>
+                    <Text style={styles.invKey}>{item.name}</Text>
+                    <Text style={styles.invVal}>{formatLkr(item.priceLkr)}</Text>
+                  </View>
+                ))}
+
+                {selectedInvoice.boost > 0 ? (
+                  <View style={styles.invRow}>
+                    <Text style={styles.invKey}>{t('priorityBoostLabel')}</Text>
+                    <Text style={styles.invVal}>
+                      {formatLkr(selectedInvoice.boost)}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.invRow}>
+                  <Text style={styles.invKey}>{t('taxLevy5Label')}</Text>
+                  <Text style={styles.invVal}>{formatLkr(selectedInvoice.tax)}</Text>
+                </View>
+
+                <View style={styles.invDivider} />
+
+                <View style={styles.invRow}>
+                  <Text style={styles.invTotalKey}>
+                    {selectedInvoice.isPaid ? t('totalSettledLabel') : t('totalDueLabel')}
+                  </Text>
+                  <Text style={styles.invTotalVal}>
+                    {formatLkr(selectedInvoice.total)}
+                  </Text>
+                </View>
+              </View>
+            </ScrollView>
+
+            {pdfError ? <Text style={styles.pdfErrorText}>{pdfError}</Text> : null}
+
+            <View style={styles.sheetActionsRow}>
+              {!selectedInvoice.isPaid && selectedJob ? (
+                <Pressable
+                  onPress={() => {
+                    const targetJobId = selectedJob.id;
+                    setSelectedLiveThread(null);
+                    router.push({
+                      pathname: '/checkout',
+                      params: { jobId: targetJobId },
+                    });
+                  }}
+                  style={styles.sheetOutlineBtn}>
+                  <CreditCard size={16} color={Colors.primary} />
+                  <Text numberOfLines={2} style={styles.sheetOutlineBtnText}>
+                    {t('payNowBtn')}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => void handleShareLiveInvoice()}
+                  disabled={downloadingPdf}
+                  style={[
+                    styles.sheetOutlineBtn,
+                    pdfDone && styles.sheetDoneBtn,
+                    downloadingPdf && { opacity: 0.65 },
+                  ]}>
+                  {downloadingPdf ? (
+                    <ActivityIndicator size="small" color={Colors.primary} />
+                  ) : pdfDone ? (
+                    <Check size={16} color={Colors.success} strokeWidth={2.5} />
+                  ) : (
+                    <Download size={16} color={Colors.primary} />
+                  )}
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.sheetOutlineBtnText, pdfDone && { color: Colors.success }]}>
+                    {downloadingPdf
+                      ? t('creatingPdfFull')
+                      : pdfDone
+                        ? t('doneLabel')
+                        : t('downloadPdfBtn')}
+                  </Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  openFullScreenChat(selectedLiveThread.id);
+                }}
+                style={styles.sheetPrimaryBtn}>
+                <MessageSquare size={16} color={Colors.textInverse} />
+                <Text numberOfLines={2} style={styles.sheetPrimaryBtnText}>{t('openChat')}</Text>
+              </Pressable>
+            </View>
+            {selectedJob ? (
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  setSelectedLiveThread(null);
+                  router.push('/(tabs)/bookings');
+                }}
+                style={styles.fullDetailLinkBtn}>
+                <ExternalLink size={14} color={Colors.primary} />
+                <Text style={styles.fullDetailLinkText}>{t('viewFullBookingDetails')}</Text>
+              </Pressable>
+            ) : null}
+          </>
+        ) : null}
+      </BottomSheetModal>
     </View>
   );
 }
@@ -329,7 +775,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
   },
   headerRow: {
     flexDirection: 'row',
@@ -339,7 +785,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 30,
+    fontSize: 28,
     color: Colors.textPrimary,
     letterSpacing: -0.7,
   },
@@ -349,87 +795,136 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchInputWrap: {
+  searchBtnHidden: {
+    opacity: 0,
+  },
+  searchRowOuter: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    height: 46,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.lg,
     marginBottom: Spacing.lg,
+  },
+  searchInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    height: 44,
+    borderRadius: Radii.pill,
+    borderWidth: 1.25,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: Spacing.md,
   },
   searchInput: {
     flex: 1,
+    height: '100%',
+    paddingVertical: 0,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
+    textAlignVertical: 'center',
   },
-  segmented: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: Spacing.xl,
+  cancelSearchText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
   },
-  segmentPill: {
-    flex: 1,
+  exitSearchChip: {
+    marginTop: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
     paddingVertical: 10,
     borderRadius: Radii.pill,
-    alignItems: 'center',
-  },
-  segmentPillActive: {
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
   },
-  segmentText: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
-  },
-  segmentTextActive: {
+  exitSearchChipText: {
     fontFamily: Typography.fonts.bodySemiBold,
-    color: Colors.textPrimary,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
+  },
+  segmentWrap: {
+    marginBottom: Spacing.xl,
+  },
+  liveCarouselWrap: {
+    marginHorizontal: -Spacing.xl,
+    marginBottom: Spacing.xxl,
+  },
+  liveCarousel: {
+    paddingHorizontal: Spacing.xl,
+    gap: Spacing.md,
   },
   liveCard: {
     borderRadius: Radii.cardLg,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderWidth: 1.25,
+    borderColor: Colors.accentBorder,
     backgroundColor: Colors.background,
-    padding: Spacing.lg,
+    overflow: 'hidden',
     marginBottom: Spacing.xxl,
+    shadowColor: '#1E40AF',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    elevation: 4,
   },
-  liveTop: {
+  liveHeaderStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
+    backgroundColor: Colors.surfaceTint,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.accentBorder,
   },
   liveEyebrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 8,
+  },
+  liveBeaconSlot: {
+    width: 14,
+    height: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveBeaconRing: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: Colors.success,
+  },
+  liveBeaconCore: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.success,
   },
   liveEyebrow: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
-    letterSpacing: 0.6,
-    color: Colors.textSecondary,
+    letterSpacing: 0.7,
+    color: Colors.primary,
+  },
+  liveHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   inProgressPill: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.primaryBright,
+  },
+  paidPill: {
+    backgroundColor: Colors.success,
   },
   inProgressText: {
     fontFamily: Typography.fonts.bodySemiBold,
@@ -437,31 +932,70 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
     letterSpacing: 0.5,
   },
+  liveCardBody: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
   liveWorkerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    marginBottom: Spacing.md,
+  },
+  liveAvatarWrap: {
+    position: 'relative',
   },
   liveAvatar: {
     width: 48,
     height: 48,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: 24,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1.5,
+    borderColor: Colors.accentBorder,
+  },
+  liveOnlineBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: Colors.success,
+    borderWidth: 2,
+    borderColor: Colors.background,
   },
   liveWorkerMeta: {
     flex: 1,
+    minWidth: 0,
   },
   liveName: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
+  liveWorkerSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
   liveRole: {
+    flexShrink: 1,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
-    marginTop: 2,
+  },
+  livePriceBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  livePriceText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 12,
+    color: Colors.primary,
   },
   etaBox: {
     flexDirection: 'row',
@@ -470,18 +1004,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
     borderRadius: Radii.input,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  etaDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.success,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
   etaText: {
+    flex: 1,
+    minWidth: 0,
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
+  },
+  liveInvoiceHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  liveInvoiceHintText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.primary,
   },
   sectionTitle: {
     fontFamily: Typography.fonts.headingBold,
@@ -489,20 +1037,57 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     marginBottom: Spacing.md,
   },
+  emptyBox: {
+    padding: Spacing.xxl,
+    borderRadius: Radii.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  emptyBody: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
   threadList: {
-    gap: Spacing.md,
+    gap: Spacing.xs,
   },
   threadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingVertical: Spacing.sm,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.card,
   },
-  threadAvatar: {
+  threadRowPressed: {
+    backgroundColor: Colors.surface,
+  },
+  threadAvatarWrap: {
     width: 52,
     height: 52,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: 26,
+    backgroundColor: Colors.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  threadAvatarInitials: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 16,
+    color: Colors.primary,
+  },
+  threadAvatar: {
+    ...StyleSheet.absoluteFillObject,
   },
   threadMeta: {
     flex: 1,
@@ -521,7 +1106,7 @@ const styles = StyleSheet.create({
   threadTime: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: 12,
-    color: Colors.textSecondary,
+    color: Colors.textMuted,
   },
   threadBottomLine: {
     flexDirection: 'row',
@@ -539,7 +1124,7 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.primaryBright,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
@@ -549,188 +1134,327 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textInverse,
   },
-  chatRoot: {
-    flex: 1,
-    backgroundColor: Colors.background,
+  sheetInner: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xl,
+    gap: Spacing.md,
   },
-  chatHeader: {
+  modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
-  chatBackBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.pill,
+  modalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  liveDotLg: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.success,
+  },
+  modalTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  modalClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chatHeaderCenter: {
+  sheetScrollContainer: {
+    maxHeight: 430,
+  },
+  sheetScroll: {
+    gap: Spacing.md,
+    paddingBottom: Spacing.sm,
+  },
+  liveBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    borderRadius: Radii.card,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  liveBannerLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  chatHeaderAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  chatHeaderName: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-  },
-  chatHeaderRole: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
-  chatMessages: {
+  liveBannerText: {
     flex: 1,
-  },
-  chatMessagesContent: {
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  bubbleIncoming: {
-    alignSelf: 'flex-start',
-    maxWidth: '82%',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: Radii.card,
-    padding: Spacing.md,
-  },
-  bubbleIncomingText: {
-    fontFamily: Typography.fonts.bodyRegular,
+    fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-    lineHeight: 20,
+    color: Colors.primary,
   },
-  approvalCard: {
-    borderRadius: Radii.cardLg,
+  statusChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.warningBg,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+  },
+  statusChipPaid: {
+    backgroundColor: Colors.successBg,
+    borderColor: Colors.successBorder,
+  },
+  statusChipText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.amber,
+  },
+  statusChipTextPaid: {
+    color: Colors.success,
+  },
+  workerSheetCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radii.card,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
   },
-  approvalHeader: {
+  workerSheetAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: Colors.surfaceTint,
+  },
+  workerSheetMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  workerSheetNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    marginBottom: 4,
+    gap: 5,
   },
-  approvalTitle: {
+  workerSheetName: {
+    flexShrink: 1,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+  },
+  workerSheetRole: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+  },
+  profileLinkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  profileLinkText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11.5,
+    color: Colors.primary,
+  },
+  detailCard: {
+    padding: Spacing.lg,
+    borderRadius: Radii.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+    gap: Spacing.sm,
+  },
+  detailSectionEyebrow: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    color: Colors.textMuted,
+  },
+  detailTitle: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  approvalLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
+  detailDesc: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    lineHeight: 19,
   },
-  approvalKey: {
+  detailChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  detailChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  detailChipText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 12,
+    color: Colors.textPrimary,
+  },
+  detailAddressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: Spacing.xs,
+  },
+  detailAddressText: {
+    flex: 1,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
   },
-  approvalVal: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textPrimary,
-  },
-  approvalActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  denyBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  denyText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-  },
-  approveBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  approveText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textInverse,
-  },
-  decisionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  decisionText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textPrimary,
-  },
-  bubbleOutgoing: {
-    alignSelf: 'flex-end',
-    maxWidth: '82%',
-    backgroundColor: Colors.accent,
+  invoiceCard: {
+    padding: Spacing.lg,
     borderRadius: Radii.card,
-    padding: Spacing.md,
-  },
-  bubbleOutgoingText: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textInverse,
-    lineHeight: 20,
-  },
-  composerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.background,
-  },
-  composerInput: {
-    flex: 1,
-    height: 46,
-    borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.lg,
+    backgroundColor: Colors.surface,
+    gap: Spacing.sm,
+  },
+  invoiceHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  invoiceIdText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primary,
+  },
+  invRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  invKey: {
+    flex: 1,
+    minWidth: 0,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+  },
+  invVal: {
+    flexShrink: 0,
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+    textAlign: 'right',
+  },
+  pdfErrorText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: Typography.sizes.caption,
+    color: Colors.danger,
+    textAlign: 'center',
+  },
+  invDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: 4,
+  },
+  invTotalKey: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+  invTotalVal: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 18,
+    color: Colors.primary,
+  },
+  sheetActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: Spacing.sm,
+    paddingTop: Spacing.xs,
+  },
+  sheetOutlineBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    minHeight: 46,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 10,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  sheetDoneBtn: {
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+  fullDetailLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+  },
+  fullDetailLinkText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 13,
+    color: Colors.primary,
+  },
+  sheetOutlineBtnText: {
+    flexShrink: 1,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+    textAlign: 'center',
+  },
+  sheetPrimaryBtn: {
+    flex: 1.1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 46,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 10,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.primaryBright,
+  },
+  sheetPrimaryBtnText: {
+    flexShrink: 1,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textInverse,
+    textAlign: 'center',
   },
 });

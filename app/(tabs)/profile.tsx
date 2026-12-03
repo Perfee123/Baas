@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,42 +10,156 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import {
   BadgeCheck,
   Bell,
   Camera,
+  Check,
   ChevronRight,
   CreditCard,
+  Edit3,
   FileText,
   Globe,
   HelpCircle,
   History,
   LogOut,
   MapPin,
+  Plus,
   Settings,
+  Shield,
+  Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react-native';
+import { LocationSheet } from '@/components/home/LocationSheet';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { TermsModal } from '@/components/ui/TermsModal';
+import { HelpModal } from '@/components/ui/HelpModal';
+import { Input } from '@/components/ui/Input';
+import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import type { AppLanguage, SavedCard } from '@/lib/customerPrefs';
+import { hapticLight, hapticMedium, hapticSelect } from '@/utils/haptics';
+import { sanitizeTextInput } from '@/utils/validation';
+
+const LANGUAGE_OPTIONS: { code: AppLanguage; label: string; native: string }[] = [
+  { code: 'en', label: 'English', native: 'English (LK)' },
+  { code: 'si', label: 'සිංහල', native: 'Sinhala' },
+  { code: 'ta', label: 'தமிழ்', native: 'Tamil' },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, profile, signOut } = useAuth();
+  const { language, setLanguage, languageLabel, t } = useLanguage();
+  const { activeAddress, savedCards, updateCard, removeCard } = useAppState();
 
   const [signingOut, setSigningOut] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'Card'>('Cash');
-  const [language, setLanguage] = useState<'English' | 'සිංහල' | 'தமிழ்'>('English');
-  const [legalOpen, setLegalOpen] = useState(false);
+  const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
+  const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+  const [cardsSheetOpen, setCardsSheetOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // Saved Cards CRUD state (max 2 cards)
+  const [cardMode, setCardMode] = useState<'list' | 'edit'>('list');
+  const [editingCard, setEditingCard] = useState<SavedCard | null>(null);
+  const [cardBrand, setCardBrand] = useState<'Visa' | 'Mastercard'>('Visa');
+  const [cardExpInput, setCardExpInput] = useState('');
+  const [cardNickInput, setCardNickInput] = useState('');
+  const [cardFormErr, setCardFormErr] = useState<string | null>(null);
+  const [savingCard, setSavingCard] = useState(false);
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [profile?.avatarUrl]);
+
+  const openAccountSecurity = () => {
+    hapticLight();
+    router.push('/account-security');
+  };
+
+  const openCardsSheet = () => {
+    hapticLight();
+    setCardMode('list');
+    setEditingCard(null);
+    setCardFormErr(null);
+    setCardsSheetOpen(true);
+  };
+
+  const handleOpenAddCard = () => {
+    hapticLight();
+    if (savedCards.length >= 2) {
+      setCardFormErr(t('maxCardsError'));
+      return;
+    }
+    setCardsSheetOpen(false);
+    router.push('/add-card');
+  };
+
+  const startEditCard = (card: SavedCard) => {
+    hapticLight();
+    setEditingCard(card);
+    setCardBrand(card.brand);
+    setCardExpInput(card.exp);
+    setCardNickInput(card.nickname);
+    setCardFormErr(null);
+    setCardMode('edit');
+  };
+
+  const handleSaveCard = async () => {
+    const cleanNick = sanitizeTextInput(cardNickInput) || 'Personal';
+    const cleanExp = sanitizeTextInput(cardExpInput);
+    const match = /^(\d{2})\s*\/\s*(\d{2})$/.exec(cleanExp);
+    if (!match) {
+      setCardFormErr(t('errExpiryFormat'));
+      return;
+    }
+    const month = Number(match[1]);
+    if (month < 1 || month > 12) {
+      setCardFormErr(t('errExpiryMonth'));
+      return;
+    }
+
+    if (cardMode === 'edit' && editingCard) {
+      setSavingCard(true);
+      setCardFormErr(null);
+      try {
+        await updateCard(editingCard.id, {
+          brand: cardBrand,
+          exp: `${match[1]}/${match[2]}`,
+          nickname: cleanNick,
+        });
+        setCardMode('list');
+        setEditingCard(null);
+      } catch (err) {
+        setCardFormErr(
+          err instanceof Error && err.message ? err.message : t('errUpdateCard')
+        );
+      } finally {
+        setSavingCard(false);
+      }
+    }
+  };
+
+  const handleRemoveCard = async (cardId: string) => {
+    setCardFormErr(null);
+    try {
+      await removeCard(cardId);
+    } catch (err) {
+      setCardFormErr(
+        err instanceof Error && err.message ? err.message : t('errRemoveCard')
+      );
+    }
+  };
 
   const initials = useMemo(() => {
     const parts = (profile?.fullName ?? '').trim().split(/\s+/).filter(Boolean);
@@ -61,27 +173,16 @@ export default function ProfileScreen() {
   const showAvatar = Boolean(profile?.avatarUrl) && !avatarFailed;
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
-  const handleCyclePayment = () => {
-    setPaymentMethod((prev) => (prev === 'Cash' ? 'Card' : 'Cash'));
-  };
-
-  const handleCycleLanguage = () => {
-    setLanguage((prev) =>
-      prev === 'English' ? 'සිංහල' : prev === 'සිංහල' ? 'தமிழ்' : 'English'
-    );
-  };
-
-  const handleHelp = () => {
-    Alert.alert(
-      'බාස් Help & Support',
-      'Need help with a booking or worker? Contact support@baas.lk or reach our Colombo desk daily 8 AM – 8 PM.'
-    );
-  };
-
   const handleSignOut = async () => {
+    hapticMedium();
     setSigningOut(true);
+    setProfileError(null);
     try {
       await signOut();
+    } catch (err) {
+      setProfileError(
+        err instanceof Error && err.message ? err.message : t('errSignOut')
+      );
     } finally {
       setSigningOut(false);
     }
@@ -93,15 +194,16 @@ export default function ProfileScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: insets.bottom + 110 },
+            { paddingBottom: insets.bottom + 108 },
           ]}
           showsVerticalScrollIndicator={false}>
           <View style={styles.topHeader}>
-            <Text style={styles.heading}>Profile</Text>
+            <Text style={styles.heading}>{t('profileTitle')}</Text>
             <Pressable
-              onPress={() => router.push('/(auth)/about-you')}
+              onPress={openAccountSecurity}
               style={styles.gearBtn}
-              hitSlop={8}>
+              hitSlop={8}
+              accessibilityLabel={t('accountSecurityTitle')}>
               <Settings size={19} color={Colors.textPrimary} strokeWidth={2} />
             </Pressable>
           </View>
@@ -116,13 +218,13 @@ export default function ProfileScreen() {
                   <Image
                     source={{ uri: profile.avatarUrl }}
                     style={styles.avatarImg}
-                    resizeMode="cover"
+                    contentFit="cover"
                     onError={() => setAvatarFailed(true)}
                   />
                 ) : initials ? (
                   <Text style={styles.avatarInitials}>{initials}</Text>
                 ) : (
-                  <UserIcon size={30} color={Colors.accent} strokeWidth={1.9} />
+                  <UserIcon size={30} color={Colors.primaryBright} strokeWidth={1.9} />
                 )}
               </View>
               <View style={styles.cameraDot}>
@@ -133,9 +235,11 @@ export default function ProfileScreen() {
             <View style={styles.identityMeta}>
               <View style={styles.nameRow}>
                 <Text numberOfLines={1} style={styles.name}>
-                  {profile?.fullName ?? 'බාස් Member'}
+                  {profile?.fullName ?? t('baasMember')}
                 </Text>
-                <BadgeCheck size={17} color={Colors.success} strokeWidth={2.2} />
+                <View style={styles.verifiedBadge}>
+                  <BadgeCheck size={17} color={Colors.primaryBright} strokeWidth={2.2} />
+                </View>
               </View>
               <Text style={styles.contactLine}>{profile?.phone ?? '+94 —'}</Text>
               <Text numberOfLines={1} style={styles.contactLine}>
@@ -146,106 +250,164 @@ export default function ProfileScreen() {
 
           {/* Booking History Quick Card */}
           <Pressable
-            onPress={() => router.push('/(tabs)/bookings')}
+            onPress={() => {
+              hapticLight();
+              router.push('/(tabs)/bookings');
+            }}
             style={styles.historyCard}>
             <View style={styles.historyIconBox}>
-              <History size={20} color={Colors.textPrimary} strokeWidth={2} />
+              <History size={20} color={Colors.primary} strokeWidth={2} />
             </View>
             <View style={styles.historyCopy}>
-              <Text style={styles.historyTitle}>Booking History</Text>
-              <Text style={styles.historySub}>View past jobs and invoices</Text>
+              <Text style={styles.historyTitle}>{t('bookingHistory')}</Text>
+              <Text style={styles.historySub}>{t('bookingHistorySub')}</Text>
             </View>
             <ChevronRight size={18} color={Colors.textSecondary} />
           </Pressable>
 
           {/* Account Settings */}
-          <Text style={styles.sectionEyebrow}>ACCOUNT SETTINGS</Text>
+          <Text style={styles.sectionEyebrow}>{t('accountSettings')}</Text>
           <Card surface="primary" radius="lg" padding="none" style={styles.groupCard}>
-            <Pressable onPress={handleCyclePayment} style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <CreditCard size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Payment Methods</Text>
+            <Pressable
+              onPress={openAccountSecurity}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <Shield size={18} color={Colors.primary} strokeWidth={1.9} />
               </View>
-              <View style={styles.menuRight}>
-                <Text style={styles.menuValue}>{paymentMethod}</Text>
-                <ChevronRight size={17} color={Colors.textTertiary} />
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('accountSecurityTitle')}</Text>
+                <Text style={styles.menuSub}>{t('accountSecuritySub')}</Text>
               </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
 
             <View style={styles.divider} />
 
             <Pressable
-              onPress={() => router.push('/(auth)/about-you')}
-              style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <MapPin size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Saved Address</Text>
+              onPress={openCardsSheet}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <CreditCard size={18} color={Colors.primary} strokeWidth={1.9} />
               </View>
-              <View style={styles.menuRight}>
-                <Text numberOfLines={1} style={styles.menuValueNarrow}>
-                  {profile?.homeAddress ?? 'Set address'}
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('paymentMethods')}</Text>
+                <Text style={styles.menuSub}>
+                  {savedCards[0]
+                    ? `${savedCards[0].brand} •••• ${savedCards[0].last4} (${savedCards.length}/2)`
+                    : t('noCardSaved')}
                 </Text>
-                <ChevronRight size={17} color={Colors.textTertiary} />
               </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setLocationSheetOpen(true);
+              }}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <MapPin size={18} color={Colors.primary} strokeWidth={1.9} />
+              </View>
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('savedAddressesLabel')}</Text>
+                <Text style={styles.menuSub}>{activeAddress.label}</Text>
+              </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
 
             <View style={styles.divider} />
 
             <View style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <Bell size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Notifications</Text>
+              <View style={styles.menuIconBox}>
+                <Bell size={18} color={Colors.primary} strokeWidth={1.9} />
+              </View>
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('notificationsLabel')}</Text>
+                <Text style={styles.menuSub}>{t('notificationsSub')}</Text>
               </View>
               <Switch
                 value={notificationsEnabled}
-                onValueChange={setNotificationsEnabled}
-                trackColor={{ false: Colors.border, true: Colors.accent }}
+                onValueChange={(next) => {
+                  hapticSelect();
+                  setNotificationsEnabled(next);
+                }}
+                trackColor={{ false: Colors.border, true: Colors.primaryBright }}
                 thumbColor={Colors.background}
               />
             </View>
           </Card>
 
           {/* General & Support */}
-          <Text style={styles.sectionEyebrow}>GENERAL & SUPPORT</Text>
+          <Text style={styles.sectionEyebrow}>{t('generalSupport')}</Text>
           <Card surface="primary" radius="lg" padding="none" style={styles.groupCard}>
-            <Pressable onPress={handleCycleLanguage} style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <Globe size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Language</Text>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setLanguageSheetOpen(true);
+              }}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <Globe size={18} color={Colors.primary} strokeWidth={1.9} />
               </View>
-              <View style={styles.menuRight}>
-                <Text style={styles.menuValue}>{language}</Text>
-                <ChevronRight size={17} color={Colors.textTertiary} />
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('languageLabel')}</Text>
+                <Text style={styles.menuSub}>{languageLabel}</Text>
               </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
 
             <View style={styles.divider} />
 
-            <Pressable onPress={handleHelp} style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <HelpCircle size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Help & Support</Text>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setHelpOpen(true);
+              }}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <HelpCircle size={18} color={Colors.primary} strokeWidth={1.9} />
               </View>
-              <ChevronRight size={17} color={Colors.textTertiary} />
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('helpSupport')}</Text>
+                <Text style={styles.menuSub}>{t('helpSupportSub')}</Text>
+              </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
 
             <View style={styles.divider} />
 
-            <Pressable onPress={() => setLegalOpen(true)} style={styles.menuRow}>
-              <View style={styles.menuLeft}>
-                <FileText size={18} color={Colors.textSecondary} strokeWidth={1.9} />
-                <Text style={styles.menuLabel}>Terms & Privacy</Text>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                router.push({ pathname: '/legal', params: { tab: 'terms' } });
+              }}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <FileText size={18} color={Colors.primary} strokeWidth={1.9} />
               </View>
-              <ChevronRight size={17} color={Colors.textTertiary} />
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t('termsPrivacy')}</Text>
+                <Text style={styles.menuSub}>{t('termsPrivacySub')}</Text>
+              </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
           </Card>
 
+          {profileError ? (
+            <View style={styles.errorBannerWrap}>
+              <StatusBanner message={profileError} tone="error" />
+            </View>
+          ) : null}
+
           <Button
-            label="Log Out"
+            label={t('logOut')}
             variant="outline"
             loading={signingOut}
-            onPress={handleSignOut}
-            leftIcon={<LogOut size={18} color={Colors.error} strokeWidth={2} />}
+            onPress={() => void handleSignOut()}
+            leftIcon={<LogOut size={18} color={Colors.danger} strokeWidth={2} />}
             style={styles.logoutBtn}
           />
 
@@ -253,11 +415,202 @@ export default function ProfileScreen() {
         </ScrollView>
       </View>
 
-      <TermsModal
-        visible={legalOpen}
-        initialTab="terms"
-        onClose={() => setLegalOpen(false)}
+      {/* Trilingual Language Picker Sheet */}
+      <BottomSheetModal
+        visible={languageSheetOpen}
+        onClose={() => setLanguageSheetOpen(false)}>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>{t('chooseLanguage')}</Text>
+          <Pressable onPress={() => setLanguageSheetOpen(false)} style={styles.closeBtn}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+        <View style={styles.sheetBody}>
+          {LANGUAGE_OPTIONS.map((opt) => {
+            const selected = language === opt.code;
+            return (
+              <Pressable
+                key={opt.code}
+                onPress={async () => {
+                  hapticSelect();
+                  setProfileError(null);
+                  try {
+                    await setLanguage(opt.code);
+                    setLanguageSheetOpen(false);
+                  } catch {
+                    setLanguageSheetOpen(false);
+                    setProfileError(t('errUpdateLanguage'));
+                  }
+                }}
+                style={[styles.langCard, selected && styles.langCardActive]}>
+                <View style={styles.langCopy}>
+                  <Text style={styles.langLabel}>{opt.label}</Text>
+                  <Text style={styles.langSub}>{opt.native}</Text>
+                </View>
+                <View style={[styles.radio, selected && styles.radioActive]}>
+                  {selected ? <Check size={12} color={Colors.textInverse} strokeWidth={3} /> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </BottomSheetModal>
+
+      {/* Saved Cards CRUD Sheet (Edit / Remove up to 2 Cards; Add opens /add-card) */}
+      <BottomSheetModal
+        visible={cardsSheetOpen}
+        onClose={() => setCardsSheetOpen(false)}
+        avoidKeyboard={cardMode === 'edit'}>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>
+            {cardMode === 'edit'
+              ? t('editSavedCard')
+              : `${t('paymentMethods')} (${savedCards.length}/2)`}
+          </Text>
+          <Pressable onPress={() => setCardsSheetOpen(false)} style={styles.closeBtn}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.sheetBody}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          {cardFormErr ? <StatusBanner message={cardFormErr} tone="error" /> : null}
+
+          {cardMode === 'list' ? (
+            <>
+              {savedCards.map((card, index) => (
+                <View key={card.id} style={styles.savedCardRow}>
+                  <View style={styles.cardIconBox}>
+                    <CreditCard size={18} color={Colors.primary} strokeWidth={2} />
+                  </View>
+                  <View style={styles.cardMeta}>
+                    <View style={styles.cardTitleLine}>
+                      <Text numberOfLines={1} style={styles.langLabel}>
+                        {card.brand} •••• {card.last4}
+                      </Text>
+                      {index === 0 ? (
+                        <View style={styles.defaultCardPill}>
+                          <Text style={styles.defaultCardPillText}>{t('defaultBadge')}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.langSub}>
+                      {card.nickname} • {t('expShort')} {card.exp}
+                    </Text>
+                  </View>
+                  <View style={styles.cardActionIcons}>
+                    <Pressable
+                      onPress={() => startEditCard(card)}
+                      style={styles.cardIconCircle}
+                      hitSlop={6}>
+                      <Edit3 size={14} color={Colors.primary} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void handleRemoveCard(card.id)}
+                      style={[styles.cardIconCircle, styles.cardDeleteCircle]}
+                      hitSlop={6}>
+                      <Trash2 size={14} color={Colors.danger} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+
+              {savedCards.length < 2 ? (
+                <Pressable
+                  onPress={handleOpenAddCard}
+                  style={({ pressed }) => [
+                    styles.addCardBtn,
+                    pressed && styles.addCardBtnPressed,
+                  ]}>
+                  <View style={styles.addCardPlusBadge}>
+                    <Plus size={16} color={Colors.textInverse} strokeWidth={2.5} />
+                  </View>
+                  <View style={styles.addCardCopy}>
+                    <Text style={styles.addCardBtnTitle}>{t('addNewCard')}</Text>
+                    <Text style={styles.addCardBtnSub}>
+                      {t('addNewCardSub')} ({savedCards.length}/2)
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={Colors.primary} />
+                </Pressable>
+              ) : (
+                <View style={styles.maxCardsBanner}>
+                  <Text style={styles.maxCardsHint}>{t('maxCardsHint')}</Text>
+                </View>
+              )}
+
+              <Button
+                label={t('close')}
+                onPress={() => setCardsSheetOpen(false)}
+                style={styles.sheetCloseCta}
+              />
+            </>
+          ) : (
+            <>
+              <View style={styles.lockedCardPreview}>
+                <View style={styles.cardIconBox}>
+                  <CreditCard size={18} color={Colors.primary} strokeWidth={2} />
+                </View>
+                <View style={styles.cardMeta}>
+                  <Text style={styles.langLabel}>
+                    {cardBrand} •••• {editingCard?.last4}
+                  </Text>
+                  <Text style={styles.langSub}>{t('cardNumberLockedHint')}</Text>
+                </View>
+              </View>
+
+              <View style={styles.twoCol}>
+                <View style={styles.colHalf}>
+                  <Input
+                    label={t('expiryLabel')}
+                    placeholder="08/28"
+                    value={cardExpInput}
+                    onChangeText={setCardExpInput}
+                    maxLength={7}
+                  />
+                </View>
+                <View style={styles.colHalf}>
+                  <Input
+                    label={t('nicknameLabel')}
+                    placeholder={t('nicknamePlaceholder')}
+                    value={cardNickInput}
+                    onChangeText={setCardNickInput}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.twoColActions}>
+                <Button
+                  label={t('cancel')}
+                  variant="outline"
+                  fullWidth={false}
+                  style={styles.colCancel}
+                  onPress={() => {
+                    setCardMode('list');
+                    setCardFormErr(null);
+                  }}
+                />
+                <Button
+                  label={t('saveChanges')}
+                  loading={savingCard}
+                  fullWidth={false}
+                  style={styles.colSave}
+                  onPress={() => void handleSaveCard()}
+                />
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </BottomSheetModal>
+
+      <LocationSheet
+        visible={locationSheetOpen}
+        onClose={() => setLocationSheetOpen(false)}
       />
+
+      <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} />
     </>
   );
 }
@@ -269,7 +622,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
   },
   topHeader: {
     flexDirection: 'row',
@@ -289,6 +642,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -304,10 +658,10 @@ const styles = StyleSheet.create({
   avatarCircle: {
     width: 74,
     height: 74,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: 37,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -319,7 +673,7 @@ const styles = StyleSheet.create({
   avatarInitials: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: 24,
-    color: Colors.textPrimary,
+    color: Colors.primary,
   },
   cameraDot: {
     position: 'absolute',
@@ -327,8 +681,8 @@ const styles = StyleSheet.create({
     right: 0,
     width: 26,
     height: 26,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+    borderRadius: 13,
+    backgroundColor: Colors.primaryBright,
     borderWidth: 2,
     borderColor: Colors.background,
     alignItems: 'center',
@@ -346,8 +700,16 @@ const styles = StyleSheet.create({
   name: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: 20,
+    lineHeight: 24,
     color: Colors.textPrimary,
     flexShrink: 1,
+    includeFontPadding: false,
+  },
+  verifiedBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+    flexShrink: 0,
   },
   contactLine: {
     fontFamily: Typography.fonts.bodyRegular,
@@ -359,19 +721,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
     padding: Spacing.lg,
-    borderRadius: Radii.cardLg,
+    borderRadius: Radii.card,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
     marginBottom: Spacing.xxl,
   },
   historyIconBox: {
     width: 42,
     height: 42,
-    borderRadius: Radii.pill,
+    borderRadius: 14,
     backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -393,52 +753,59 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
     letterSpacing: 0.9,
-    color: Colors.textSecondary,
+    color: Colors.textMuted,
     marginBottom: Spacing.sm,
     marginLeft: 2,
   },
   groupCard: {
     marginBottom: Spacing.xl,
+    overflow: 'hidden',
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    minHeight: 68,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: 15,
+    paddingVertical: 14,
     gap: Spacing.md,
   },
-  menuLeft: {
-    flexDirection: 'row',
+  menuRowPressed: {
+    backgroundColor: Colors.surface,
+  },
+  menuIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
-    gap: Spacing.md,
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  menuCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   menuLabel: {
-    fontFamily: Typography.fonts.bodyMedium,
+    fontFamily: Typography.fonts.headingSemiBold,
     fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  menuRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 1,
-  },
-  menuValue: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: Typography.sizes.callout,
+  menuSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
-  },
-  menuValueNarrow: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
-    maxWidth: 140,
+    lineHeight: 18,
   },
   divider: {
     height: 1,
     backgroundColor: Colors.border,
     marginHorizontal: Spacing.lg,
+  },
+  errorBannerWrap: {
+    marginBottom: Spacing.md,
   },
   logoutBtn: {
     borderColor: Colors.errorBorder,
@@ -448,7 +815,238 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodyMedium,
     fontSize: 11,
     letterSpacing: 1,
-    color: Colors.textTertiary,
+    color: Colors.textMuted,
     textAlign: 'center',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  sheetTitle: {
+    flex: 1,
+    marginRight: Spacing.sm,
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBody: {
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+  langCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: Spacing.lg,
+    borderRadius: Radii.card,
+    borderWidth: 1.25,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    gap: Spacing.md,
+  },
+  langCardActive: {
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.surfaceTint,
+  },
+  langCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  savedCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.lg,
+    borderRadius: Radii.card,
+    borderWidth: 1.25,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    gap: Spacing.md,
+  },
+  cardIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  cardTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  defaultCardPill: {
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  defaultCardPillText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10,
+    color: Colors.primary,
+  },
+  cardActionIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  cardIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardDeleteCircle: {
+    borderColor: Colors.errorBorder,
+  },
+  addCardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
+    borderRadius: Radii.card,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  addCardBtnPressed: {
+    backgroundColor: '#DBEAFE',
+  },
+  addCardPlusBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: Colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addCardCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  addCardBtnTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.primary,
+  },
+  addCardBtnSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  maxCardsBanner: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radii.input,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  maxCardsHint: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  sheetCloseCta: {
+    marginTop: Spacing.xs,
+  },
+  lockedCardPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radii.card,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  colHalf: {
+    flex: 1,
+    minWidth: 0,
+  },
+  twoColActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    marginTop: Spacing.xs,
+  },
+  colCancel: {
+    flex: 1,
+    minHeight: 52,
+    height: undefined,
+    paddingVertical: 12,
+  },
+  colSave: {
+    flex: 1.35,
+    minHeight: 52,
+    height: undefined,
+    paddingVertical: 12,
+  },
+  langLabel: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+    flexShrink: 1,
+  },
+  langSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioActive: {
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.primaryBright,
   },
 });

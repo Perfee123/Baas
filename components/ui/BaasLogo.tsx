@@ -1,117 +1,56 @@
 import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { Colors } from '@/constants/theme';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 interface BaasLogoProps {
   size?: number;
 }
 
 /**
- * Official බාස් mark framed inside a soft concentric halo with layered wave accents.
+ * Official බාස් logo rendered framelessly (zero border, frame, or box)
+ * over a soft radial glow that blends smoothly into the patterned header.
  */
-export function BaasLogo({ size = 72 }: BaasLogoProps) {
-  const outerSize = size + 28;
-  const midSize = size + 14;
-  const radius = Math.round(size * 0.3);
+export function BaasLogo({ size = 84 }: BaasLogoProps) {
+  const glowSize = Math.round(size * 1.45);
+  const logoHeight = Math.round(size * 0.62);
 
   return (
     <View
-      style={[
-        styles.outerHalo,
-        {
-          width: outerSize,
-          height: outerSize,
-          borderRadius: Math.round(outerSize * 0.36),
-        },
-      ]}>
+      style={[styles.wrap, { width: glowSize, height: Math.max(logoHeight + 16, 68) }]}
+      accessible
+      accessibilityLabel="බාස් logo">
       <Svg
-        width={outerSize}
-        height={outerSize}
-        viewBox="0 0 100 100"
+        width={glowSize}
+        height={Math.max(logoHeight + 16, 68)}
+        viewBox="0 0 140 90"
         style={StyleSheet.absoluteFill}
         pointerEvents="none">
-        <Path
-          d="M-8 68 C 18 52, 42 84, 72 64 C 86 55, 98 60, 108 66"
-          stroke="rgba(17, 24, 39, 0.08)"
-          strokeWidth="2.5"
-          fill="none"
-        />
-        <Path
-          d="M-6 80 C 22 65, 48 92, 78 75 C 90 68, 98 72, 108 77"
-          stroke="rgba(17, 24, 39, 0.05)"
-          strokeWidth="2"
-          fill="none"
-        />
+        <Defs>
+          <RadialGradient id="logoGlow" cx="50%" cy="50%" r="50%">
+            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+            <Stop offset="62%" stopColor="#FFFFFF" stopOpacity="0.72" />
+            <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="140" height="90" fill="url(#logoGlow)" />
       </Svg>
 
-      <View
-        style={[
-          styles.midRing,
-          {
-            width: midSize,
-            height: midSize,
-            borderRadius: Math.round(midSize * 0.33),
-          },
-        ]}>
-        <View
-          style={[
-            styles.innerTile,
-            {
-              width: size,
-              height: size,
-              borderRadius: radius,
-            },
-          ]}>
-          <Image
-            source={require('../../assets/images/baas-logo.jpg')}
-            style={[
-              styles.image,
-              {
-                width: size - 10,
-                height: size - 10,
-                borderRadius: Math.max(8, radius - 4),
-              },
-            ]}
-            resizeMode="contain"
-            accessibilityLabel="බාස් logo"
-          />
-        </View>
-      </View>
+      <Image
+        source={require('../../assets/images/baas-logo.jpg')}
+        style={{
+          width: size,
+          height: logoHeight,
+          borderRadius: 16,
+        }}
+        resizeMode="contain"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  outerHalo: {
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
+  wrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  midRing: {
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  innerTile: {
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    overflow: 'hidden',
-    shadowColor: '#111827',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  image: {
-    backgroundColor: Colors.background,
   },
 });

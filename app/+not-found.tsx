@@ -5,9 +5,11 @@ import { useRouter } from 'expo-router';
 import { Compass } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
 export default function NotFoundScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -15,12 +17,10 @@ export default function NotFoundScreen() {
         <View style={styles.iconBadge}>
           <Compass size={28} color={Colors.accent} strokeWidth={2} />
         </View>
-        <Text style={styles.title}>Page not found</Text>
-        <Text style={styles.subtitle}>
-          This screen does not exist in බාස්. Return home to find verified pros nearby.
-        </Text>
+        <Text style={styles.title}>{t('pageNotFoundTitle')}</Text>
+        <Text style={styles.subtitle}>{t('pageNotFoundSub')}</Text>
         <Button
-          label="Go to Home"
+          label={t('goToHome')}
           fullWidth={false}
           onPress={() => router.replace('/(tabs)')}
           style={styles.button}

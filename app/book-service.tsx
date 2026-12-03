@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,29 +12,75 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
+  Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Info,
+  LocateFixed,
   MapPin,
+  Minus,
+  Plus,
   Star,
+  X,
 } from 'lucide-react-native';
+import { LocationSheet } from '@/components/home/LocationSheet';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
+import { HomeMap } from '@/components/ui/HomeMap';
 import { Input } from '@/components/ui/Input';
-import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAuth } from '@/context/AuthContext';
+import { useAppState } from '@/context/AppStateContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import type { Worker } from '@/types/database';
-import { formatLkr } from '@/utils/validation';
+import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
+import { detectCurrentDeviceLocation } from '@/utils/locationHelper';
+import { formatLkr, sanitizeTextInput } from '@/utils/validation';
 
-const TIME_SLOTS = ['9:00 AM', '11:30 AM', '2:00 PM', '4:30 PM'];
+const WORKER_AVAILABLE_SLOTS = [
+  '09:00 AM',
+  '10:00 AM',
+  '02:00 PM',
+  '03:00 PM',
+];
 
-function buildUpcomingDays() {
-  const days: { key: string; weekday: string; dayNum: string; label: string }[] = [];
+const MINUTES_OPTIONS = ['00', '15', '30', '45'];
+
+const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const FULL_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+interface DayItem {
+  key: string;
+  weekday: string;
+  dayNum: number;
+  monthIndex: number;
+  year: number;
+  month: string;
+  label: string;
+}
+
+function toDayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function buildThirtyDays(): DayItem[] {
+  const days: DayItem[] = [];
   const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const monthNames = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -42,78 +88,320 @@ function buildUpcomingDays() {
   ];
 
   const today = new Date();
-  for (let i = 0; i < 6; i += 1) {
+  today.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 30; i += 1) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
     days.push({
-      key: d.toISOString().slice(0, 10),
+      key: toDayKey(d),
       weekday: i === 0 ? 'Today' : weekdayNames[d.getDay()],
-      dayNum: String(d.getDate()),
-      label: `${monthNames[d.getMonth()]} ${d.getDate()}`,
+      dayNum: d.getDate(),
+      monthIndex: d.getMonth(),
+      year: d.getFullYear(),
+      month: monthNames[d.getMonth()],
+      label: `${i === 0 ? 'Today, ' : `${weekdayNames[d.getDay()]}, `}${monthNames[d.getMonth()]} ${d.getDate()}`,
     });
   }
   return days;
 }
 
+function buildMonthCells(year: number, monthIndex: number) {
+  const firstDay = new Date(year, monthIndex, 1);
+  const startDow = firstDay.getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells: ({ key: string; dayNum: number } | null)[] = [];
+  for (let i = 0; i < startDow; i += 1) {
+    cells.push(null);
+  }
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dateObj = new Date(year, monthIndex, d);
+    cells.push({
+      key: toDayKey(dateObj),
+      dayNum: d,
+    });
+  }
+  return cells;
+}
+
 export default function BookServiceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
   const params = useLocalSearchParams<{ workerId?: string }>();
-  const { profile } = useAuth();
+  const { workers, activeAddress, createBooking } = useAppState();
+  const scrollRef = useRef<ScrollView>(null);
 
-  const upcomingDays = useMemo(() => buildUpcomingDays(), []);
-  const [worker, setWorker] = useState<Worker | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [selectedDayKey, setSelectedDayKey] = useState(upcomingDays[0].key);
-  const [selectedTime, setSelectedTime] = useState(TIME_SLOTS[0]);
+  const upcomingDays = useMemo(() => buildThirtyDays(), []);
+  const selectableDayMap = useMemo(
+    () => new Map(upcomingDays.map((d) => [d.key, d])),
+    [upcomingDays]
+  );
+
+  const availableMonths = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { year: number; monthIndex: number; label: string }[] = [];
+    for (const d of upcomingDays) {
+      const mk = `${d.year}-${d.monthIndex}`;
+      if (!seen.has(mk)) {
+        seen.add(mk);
+        list.push({
+          year: d.year,
+          monthIndex: d.monthIndex,
+          label: `${FULL_MONTH_NAMES[d.monthIndex]} ${d.year}`,
+        });
+      }
+    }
+    return list;
+  }, [upcomingDays]);
+
+  const weekendDay = useMemo(() => {
+    const today = new Date();
+    for (let i = 1; i < upcomingDays.length; i += 1) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + i);
+      if (d.getDay() === 6 || d.getDay() === 0) {
+        return upcomingDays[i];
+      }
+    }
+    return upcomingDays[2] ?? upcomingDays[0];
+  }, [upcomingDays]);
+
+  const [worker, setWorker] = useState<Worker | null>(
+    () => workers.find((w) => w.id === params.workerId) ?? null
+  );
+  const [loading, setLoading] = useState(!worker && Boolean(params.workerId));
+  const [submitting, setSubmitting] = useState(false);
+
+  const [monthPageIdx, setMonthPageIdx] = useState(0);
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(upcomingDays[0].key);
+  const [selectedTime, setSelectedTime] = useState<string>(WORKER_AVAILABLE_SLOTS[0]);
+  const [isCustomTime, setIsCustomTime] = useState(false);
+  const [customHour, setCustomHour] = useState(11);
+  const [customMinuteIdx, setCustomMinuteIdx] = useState(0);
+  const [customPeriod, setCustomPeriod] = useState<'AM' | 'PM'>('AM');
+
+  const [serviceAddress, setServiceAddress] = useState(activeAddress.line);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+
   const [issueDescription, setIssueDescription] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+
+  const [billingSheetOpen, setBillingSheetOpen] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const issueSectionYRef = useRef(0);
+
+  // Allocated inline validation errors
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [timeError, setTimeError] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
+
+  const [confirmedThreadId, setConfirmedThreadId] = useState<string | null>(null);
 
   useEffect(() => {
-    const loadWorker = async () => {
-      if (!params.workerId) {
-        setLoading(false);
-        return;
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates?.height ?? 260);
       }
-      try {
-        const { data, error } = await supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
-          .eq('id', params.workerId)
-          .maybeSingle();
-
-        if (error) throw error;
-        setWorker((data as Worker | null) ?? null);
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Unable to load professional.');
-      } finally {
-        setLoading(false);
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
       }
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
     };
-    void loadWorker();
-  }, [params.workerId]);
+  }, []);
 
-  const selectedDay = upcomingDays.find((d) => d.key === selectedDayKey) ?? upcomingDays[0];
+  useEffect(() => {
+    setServiceAddress(activeAddress.line);
+    setLocationError(null);
+  }, [activeAddress.line]);
 
-  const handleConfirm = () => {
-    if (issueDescription.trim().length < 6) {
-      setErrorMessage('Please describe what needs to be fixed before confirming.');
+  useEffect(() => {
+    if (worker || !params.workerId) {
+      setLoading(false);
       return;
     }
-    setErrorMessage(null);
-    setConfirmed(true);
+    const foundLocal = workers.find((w) => w.id === params.workerId);
+    if (foundLocal) {
+      setWorker(foundLocal);
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    void supabase
+      .from('workers')
+      .select('*, category:service_categories(*)')
+      .eq('id', params.workerId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        setWorker((data as Worker | null) ?? null);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [params.workerId, worker, workers]);
+
+  const activeMonth = availableMonths[monthPageIdx] ?? availableMonths[0];
+  const monthCells = useMemo(
+    () => buildMonthCells(activeMonth.year, activeMonth.monthIndex),
+    [activeMonth.monthIndex, activeMonth.year]
+  );
+
+  const selectedDay = useMemo(
+    () => selectableDayMap.get(selectedDayKey) ?? null,
+    [selectableDayMap, selectedDayKey]
+  );
+
+  const effectiveTime = useMemo(() => {
+    if (isCustomTime) {
+      return `${String(customHour).padStart(2, '0')}:${MINUTES_OPTIONS[customMinuteIdx]} ${customPeriod}`;
+    }
+    return selectedTime;
+  }, [customHour, customMinuteIdx, customPeriod, isCustomTime, selectedTime]);
+
+  const charCount = useMemo(() => issueDescription.trim().length, [issueDescription]);
+  const charsValid = charCount >= 50;
+
+  const scrollIssueIntoView = () => {
+    const targetY = Math.max(0, issueSectionYRef.current - 28);
+    scrollRef.current?.scrollTo({ y: targetY, animated: true });
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: targetY, animated: true });
+    }, 220);
+  };
+
+  const handleSelectDay = (dayKey: string) => {
+    const match = selectableDayMap.get(dayKey);
+    if (!match) return;
+    hapticSelect();
+    setSelectedDayKey(dayKey);
+    const targetMonthIdx = availableMonths.findIndex(
+      (m) => m.year === match.year && m.monthIndex === match.monthIndex
+    );
+    if (targetMonthIdx >= 0) {
+      setMonthPageIdx(targetMonthIdx);
+    }
+    if (dateError) setDateError(null);
+  };
+
+  const handleDetectLocation = async () => {
+    hapticLight();
+    setDetectingLocation(true);
+    setLocationError(null);
+    try {
+      const { result, error } = await detectCurrentDeviceLocation();
+      if (error || !result) {
+        setLocationError(error ?? t('errDetectLocationNow'));
+        return;
+      }
+      setServiceAddress(result.address);
+      hapticSuccess();
+    } finally {
+      setDetectingLocation(false);
+    }
+  };
+
+  const handlePickPhotos = async () => {
+    if (photos.length >= 10) return;
+    hapticLight();
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return;
+      const remaining = 10 - photos.length;
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: remaining,
+        quality: 0.75,
+      });
+      if (!result.canceled && result.assets.length > 0) {
+        const uris = result.assets.map((a) => a.uri);
+        setPhotos((prev) => [...prev, ...uris].slice(0, 10));
+        hapticSuccess();
+      }
+    } catch {
+      // ignore picker error
+    }
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    hapticLight();
+    setPhotos((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleConfirm = async () => {
+    Keyboard.dismiss();
+    const nextDateErr = !selectedDay ? t('errSelectDate') : null;
+    const nextTimeErr = !effectiveTime ? t('errSelectTime') : null;
+    const cleanAddr = sanitizeTextInput(serviceAddress);
+    const nextLocErr = cleanAddr.length < 5 ? t('errLocationRequired') : null;
+    const nextDescErr = charCount < 50 ? t('errDescriptionMinWords') : null;
+
+    setDateError(nextDateErr);
+    setTimeError(nextTimeErr);
+    setLocationError(nextLocErr);
+    setDescriptionError(nextDescErr);
+
+    if (nextDateErr || nextTimeErr || nextLocErr || nextDescErr) {
+      if (nextDateErr || nextTimeErr) {
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+      } else if (nextDescErr) {
+        scrollIssueIntoView();
+      }
+      return;
+    }
+
+    if (!worker || !selectedDay) return;
+
+    hapticLight();
+    setSubmitting(true);
+    try {
+      const [{ thread }] = await Promise.all([
+        createBooking({
+          worker,
+          dateLabel: selectedDay.label,
+          timeLabel: effectiveTime,
+          address: cleanAddr,
+          description: sanitizeTextInput(issueDescription),
+          photoUrls: photos,
+        }),
+        new Promise((resolve) => setTimeout(resolve, 850)),
+      ]);
+      hapticSuccess();
+      setConfirmedThreadId(thread.id);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (loading) {
     return (
       <View style={[styles.loadingScreen, { paddingTop: insets.top }]}>
-        <ActivityIndicator size="large" color={Colors.accent} />
+        <ConstructionLoader message={t('loadingText')} />
       </View>
     );
   }
 
-  if (confirmed && worker) {
+  if (submitting) {
+    return (
+      <View style={[styles.loadingScreen, { paddingTop: insets.top }]}>
+        <ConstructionLoader message={t('sendingBookingRequest')} size="lg" />
+      </View>
+    );
+  }
+
+  if (confirmedThreadId && worker && selectedDay) {
     return (
       <View
         style={[
@@ -121,40 +409,51 @@ export default function BookServiceScreen() {
           { paddingTop: insets.top + Spacing.xl, paddingBottom: insets.bottom + Spacing.xl },
         ]}>
         <View style={styles.confirmedIcon}>
-          <CheckCircle2 size={36} color={Colors.success} strokeWidth={2.2} />
+          <CheckCircle2 size={38} color={Colors.success} strokeWidth={2.2} />
         </View>
-        <Text style={styles.confirmedTitle}>Booking Requested!</Text>
+        <Text style={styles.confirmedTitle}>{t('bookingRequested')}</Text>
         <Text style={styles.confirmedSubtitle}>
-          {worker.full_name} has received your request for {selectedDay.label} at {selectedTime}.
-          You can discuss materials or arrival details in Chat.
+          {worker.full_name} has received your request for {selectedDay.label} at {effectiveTime}.
+          Discuss parts or arrival details directly in Chat.
         </Text>
 
         <Card surface="secondary" radius="lg" padding="lg" style={styles.summaryCard}>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Professional</Text>
-            <Text style={styles.summaryValue}>{worker.full_name}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Schedule</Text>
-            <Text style={styles.summaryValue}>
-              {selectedDay.label} • {selectedTime}
+            <Text style={styles.summaryLabel}>{t('professionalLabel')}</Text>
+            <Text numberOfLines={2} style={styles.summaryValue}>
+              {worker.full_name}
             </Text>
           </View>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Hourly Rate</Text>
+            <Text style={styles.summaryLabel}>{t('scheduleLabel')}</Text>
+            <Text numberOfLines={2} style={styles.summaryValue}>
+              {selectedDay.label} • {effectiveTime}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>{t('locationLabel')}</Text>
+            <Text numberOfLines={3} style={styles.summaryValue}>
+              {serviceAddress}
+            </Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>{t('hourlyRateLabel')}</Text>
             <Text style={styles.summaryValue}>
-              {formatLkr(Number(worker.hourly_rate_lkr))}/hr
+              {formatLkr(Number(worker.hourly_rate_lkr))}
+              {t('perHr')}
             </Text>
           </View>
         </Card>
 
         <View style={styles.confirmedActions}>
           <Button
-            label="Open Chat"
-            onPress={() => router.replace('/(tabs)/chats')}
+            label={t('openChat')}
+            onPress={() =>
+              router.replace({ pathname: '/chat/[id]', params: { id: confirmedThreadId } })
+            }
           />
           <Button
-            label="Back to Home"
+            label={t('backToHome')}
             variant="outline"
             onPress={() => router.replace('/(tabs)')}
           />
@@ -163,169 +462,538 @@ export default function BookServiceScreen() {
     );
   }
 
+  const rateFormatted = worker ? formatLkr(Number(worker.hourly_rate_lkr)) : 'LKR 2,000';
+  const todayKey = upcomingDays[0].key;
+  const tomorrowKey = upcomingDays[1]?.key;
+
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+        <Pressable
+          onPress={() => {
+            hapticLight();
+            router.back();
+          }}
+          style={styles.backBtn}
+          hitSlop={8}>
           <ArrowLeft size={20} color={Colors.textPrimary} strokeWidth={2} />
         </Pressable>
-        <Text style={styles.topTitle}>Book Service</Text>
+        <Text style={styles.topTitle}>{t('bookServiceTitle')}</Text>
         <View style={styles.topBarSpacer} />
       </View>
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
-        keyboardVerticalOffset={0}>
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}>
         <ScrollView
+          ref={scrollRef}
           style={styles.flex}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom + 28, keyboardHeight > 0 ? keyboardHeight + 40 : 28) },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          {errorMessage ? (
-            <View style={styles.bannerWrap}>
-              <StatusBanner message={errorMessage} tone="error" />
-            </View>
-          ) : null}
-
+          {/* Worker Summary Card */}
           {worker ? (
-            <View style={styles.workerHeader}>
-              <View style={styles.portraitWrap}>
-                {worker.avatar_url ? (
-                  <Image source={{ uri: worker.avatar_url }} style={styles.portraitImg} />
-                ) : (
-                  <Text style={styles.portraitFallback}>
-                    {worker.full_name.slice(0, 2).toUpperCase()}
-                  </Text>
-                )}
+            <View style={styles.workerCard}>
+              <View style={styles.avatarContainer}>
+                <View style={styles.portraitWrap}>
+                  {worker.avatar_url ? (
+                    <Image
+                      source={{ uri: worker.avatar_url }}
+                      style={styles.portraitImg}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                  ) : (
+                    <Text style={styles.portraitFallback}>
+                      {worker.full_name.slice(0, 2).toUpperCase()}
+                    </Text>
+                  )}
+                </View>
+                {worker.is_available ? <View style={styles.onlineDot} /> : null}
               </View>
 
               <View style={styles.workerMeta}>
                 <View style={styles.workerTopLine}>
-                  <View style={styles.catBadge}>
-                    <Text style={styles.catBadgeText}>
-                      {(worker.category?.name ?? 'Specialist').toUpperCase()}
+                  <View style={styles.nameRow}>
+                    <Text numberOfLines={1} style={styles.workerName}>
+                      {worker.full_name}
+                    </Text>
+                    {worker.is_verified ? (
+                      <BadgeCheck size={16} color={Colors.primaryBright} strokeWidth={2.3} />
+                    ) : null}
+                  </View>
+                  <View style={styles.ratePill}>
+                    <Text style={styles.ratePillText}>
+                      {rateFormatted}
+                      {t('perHr')}
                     </Text>
                   </View>
-                  <View style={styles.ratingPill}>
-                    <Star size={12} color={Colors.warning} fill={Colors.warning} />
+                </View>
+
+                <Text numberOfLines={1} style={styles.workerRoleLine}>
+                  {worker.category?.name ?? 'Expert'} • {worker.location_area}
+                </Text>
+
+                <View style={styles.workerStatsLine}>
+                  <View style={styles.ratingBadge}>
+                    <Star size={11} color={Colors.amber} fill={Colors.amber} />
                     <Text style={styles.ratingText}>{Number(worker.rating).toFixed(1)}</Text>
                   </View>
+                  <Text style={styles.jobsCountText}>
+                    {worker.completed_jobs} {t('jobsDone')}
+                  </Text>
                 </View>
-
-                <View style={styles.nameRow}>
-                  <Text style={styles.workerName}>{worker.full_name}</Text>
-                  {worker.is_verified ? (
-                    <BadgeCheck size={16} color={Colors.success} strokeWidth={2.2} />
-                  ) : null}
-                </View>
-
-                <Text style={styles.workerRate}>
-                  {formatLkr(Number(worker.hourly_rate_lkr))}/hr • {worker.location_area}
-                </Text>
               </View>
             </View>
           ) : null}
 
-          {/* Select Date */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Select Date</Text>
-            <Text style={styles.sectionSub}>{selectedDay.label}</Text>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.daysRow}>
-            {upcomingDays.map((day) => {
-              const active = day.key === selectedDayKey;
-              return (
-                <Pressable
-                  key={day.key}
-                  onPress={() => setSelectedDayKey(day.key)}
-                  style={[styles.dayCard, active && styles.dayCardActive]}>
-                  <Text style={[styles.dayWeekday, active && styles.dayTextActive]}>
-                    {day.weekday}
-                  </Text>
-                  <Text style={[styles.dayNum, active && styles.dayTextActive]}>
-                    {day.dayNum}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.timeRow}>
-            {TIME_SLOTS.map((slot) => {
-              const active = slot === selectedTime;
-              return (
-                <Pressable
-                  key={slot}
-                  onPress={() => setSelectedTime(slot)}
-                  style={[styles.timeChip, active && styles.timeChipActive]}>
-                  <Text style={[styles.timeText, active && styles.timeTextActive]}>
-                    {slot}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Location */}
-          <Text style={styles.sectionTitle}>Location</Text>
-          <View style={styles.locationCard}>
-            <View style={styles.locationIcon}>
-              <MapPin size={18} color={Colors.textPrimary} strokeWidth={2} />
+          {/* 1. Redesigned Select Date (Clean Calendar Grid + Quick Pills) */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{t('selectDate')}</Text>
+              <Text style={styles.sectionSub}>{selectedDay?.label ?? ''}</Text>
             </View>
-            <View style={styles.locationCopy}>
-              <Text style={styles.locationTitle}>Home</Text>
+
+            <View style={[styles.calendarCard, dateError && styles.fieldBoxError]}>
+              {/* Quick shortcuts */}
+              <View style={styles.quickDateRow}>
+                {[
+                  { key: todayKey, label: t('timelineToday') },
+                  ...(tomorrowKey ? [{ key: tomorrowKey, label: t('timelineTomorrow') }] : []),
+                  { key: weekendDay.key, label: t('thisWeekendLabel') },
+                ].map((opt) => {
+                  const active = selectedDayKey === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.label}
+                      onPress={() => handleSelectDay(opt.key)}
+                      style={[styles.quickDatePill, active && styles.quickDatePillActive]}>
+                      <Text
+                        style={[
+                          styles.quickDateText,
+                          active && styles.quickDateTextActive,
+                        ]}>
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Month Header */}
+              <View style={styles.calHeader}>
+                <View style={styles.calMonthLeft}>
+                  <Calendar size={15} color={Colors.primaryBright} />
+                  <Text style={styles.calMonthTitle}>{activeMonth.label}</Text>
+                </View>
+                <View style={styles.calNavBtns}>
+                  <Pressable
+                    onPress={() => {
+                      if (monthPageIdx > 0) {
+                        hapticSelect();
+                        setMonthPageIdx((i) => i - 1);
+                      }
+                    }}
+                    disabled={monthPageIdx === 0}
+                    style={[styles.calNavBtn, monthPageIdx === 0 && styles.calNavBtnDisabled]}
+                    hitSlop={6}>
+                    <ChevronLeft size={16} color={Colors.textPrimary} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      if (monthPageIdx < availableMonths.length - 1) {
+                        hapticSelect();
+                        setMonthPageIdx((i) => i + 1);
+                      }
+                    }}
+                    disabled={monthPageIdx >= availableMonths.length - 1}
+                    style={[
+                      styles.calNavBtn,
+                      monthPageIdx >= availableMonths.length - 1 && styles.calNavBtnDisabled,
+                    ]}
+                    hitSlop={6}>
+                    <ChevronRight size={16} color={Colors.textPrimary} />
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Weekday Headers */}
+              <View style={styles.calWeekRow}>
+                {WEEKDAY_INITIALS.map((w, idx) => (
+                  <Text key={`${w}-${idx}`} style={styles.calWeekLabel}>
+                    {w}
+                  </Text>
+                ))}
+              </View>
+
+              {/* 7-Col Date Grid */}
+              <View style={styles.calGrid}>
+                {monthCells.map((cell, idx) => {
+                  if (!cell) {
+                    return <View key={`empty-${idx}`} style={styles.calCellSlot} />;
+                  }
+                  const isAllowed = selectableDayMap.has(cell.key);
+                  const isSelected = selectedDayKey === cell.key;
+                  const isToday = cell.key === todayKey;
+
+                  return (
+                    <View key={cell.key} style={styles.calCellSlot}>
+                      <Pressable
+                        disabled={!isAllowed}
+                        onPress={() => handleSelectDay(cell.key)}
+                        style={[
+                          styles.calCellBtn,
+                          isSelected && styles.calCellBtnActive,
+                          !isAllowed && styles.calCellBtnDisabled,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.calCellNum,
+                            isSelected && styles.calCellNumActive,
+                            !isAllowed && styles.calCellNumDisabled,
+                          ]}>
+                          {cell.dayNum}
+                        </Text>
+                        {isToday && !isSelected ? <View style={styles.calTodayDot} /> : null}
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+
+            {dateError ? (
+              <View style={styles.inlineErrorBox}>
+                <Text style={styles.inlineErrorText}>{dateError}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* 2. Select Time */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{t('selectTime')}</Text>
+              <Text style={styles.sectionSub}>{effectiveTime}</Text>
+            </View>
+
+            <View style={[styles.timeSectionWrap, timeError && styles.fieldBoxError]}>
+              <View style={styles.timeGrid}>
+                {WORKER_AVAILABLE_SLOTS.map((slot) => {
+                  const active = !isCustomTime && slot === selectedTime;
+                  return (
+                    <Pressable
+                      key={slot}
+                      onPress={() => {
+                        hapticSelect();
+                        setIsCustomTime(false);
+                        setSelectedTime(slot);
+                        if (timeError) setTimeError(null);
+                      }}
+                      style={[styles.timePill, active && styles.timePillActive]}>
+                      <Text style={[styles.timeText, active && styles.timeTextActive]}>
+                        {slot}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  hapticSelect();
+                  setIsCustomTime((prev) => !prev);
+                  if (timeError) setTimeError(null);
+                }}
+                style={[styles.customTimeBtn, isCustomTime && styles.customTimeBtnActive]}>
+                <Text
+                  style={[
+                    styles.customTimeBtnText,
+                    isCustomTime && styles.customTimeBtnTextActive,
+                  ]}>
+                  + {t('customTimeLabel')}
+                </Text>
+              </Pressable>
+
+              {isCustomTime ? (
+                <View style={styles.customTimeAdjuster}>
+                  <View style={styles.stepperGroup}>
+                    <Pressable
+                      onPress={() => {
+                        hapticSelect();
+                        setCustomHour((h) => (h <= 1 ? 12 : h - 1));
+                      }}
+                      style={styles.stepBtn}>
+                      <Minus size={14} color={Colors.textPrimary} />
+                    </Pressable>
+                    <Text style={styles.stepValue}>{String(customHour).padStart(2, '0')}</Text>
+                    <Pressable
+                      onPress={() => {
+                        hapticSelect();
+                        setCustomHour((h) => (h >= 12 ? 1 : h + 1));
+                      }}
+                      style={styles.stepBtn}>
+                      <Plus size={14} color={Colors.textPrimary} />
+                    </Pressable>
+                  </View>
+
+                  <Text style={styles.colon}>:</Text>
+
+                  <View style={styles.stepperGroup}>
+                    <Pressable
+                      onPress={() => {
+                        hapticSelect();
+                        setCustomMinuteIdx((i) =>
+                          i <= 0 ? MINUTES_OPTIONS.length - 1 : i - 1
+                        );
+                      }}
+                      style={styles.stepBtn}>
+                      <Minus size={14} color={Colors.textPrimary} />
+                    </Pressable>
+                    <Text style={styles.stepValue}>{MINUTES_OPTIONS[customMinuteIdx]}</Text>
+                    <Pressable
+                      onPress={() => {
+                        hapticSelect();
+                        setCustomMinuteIdx((i) =>
+                          i >= MINUTES_OPTIONS.length - 1 ? 0 : i + 1
+                        );
+                      }}
+                      style={styles.stepBtn}>
+                      <Plus size={14} color={Colors.textPrimary} />
+                    </Pressable>
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      hapticSelect();
+                      setCustomPeriod((p) => (p === 'AM' ? 'PM' : 'AM'));
+                    }}
+                    style={styles.ampmToggle}>
+                    <Text style={styles.ampmText}>{customPeriod}</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+            {timeError ? (
+              <View style={styles.inlineErrorBox}>
+                <Text style={styles.inlineErrorText}>{timeError}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* 3. Service Location + Map without custom location overlay chip */}
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionTitle}>{t('locationSection')}</Text>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setLocationSheetOpen(true);
+              }}
+              style={[styles.locationCard, locationError && styles.locationCardError]}>
               <Text style={styles.locationAddress} numberOfLines={2}>
-                {profile?.homeAddress ?? 'Colombo, Sri Lanka'}
+                {serviceAddress || t('selectServiceAddress')}
               </Text>
-            </View>
-            <Pressable onPress={() => router.push('/(auth)/about-you')} hitSlop={8}>
-              <Text style={styles.editLink}>Edit</Text>
+              <View style={styles.locationRightIcons}>
+                <MapPin size={17} color={Colors.textSecondary} />
+                <ChevronDown size={16} color={Colors.textSecondary} />
+              </View>
             </Pressable>
+
+            <Pressable
+              onPress={() => void handleDetectLocation()}
+              disabled={detectingLocation}
+              style={styles.detectExternalBtn}>
+              {detectingLocation ? (
+                <ActivityIndicator size="small" color={Colors.primaryBright} />
+              ) : (
+                <LocateFixed size={16} color={Colors.primaryBright} strokeWidth={2.2} />
+              )}
+              <Text style={styles.detectExternalText}>
+                {detectingLocation ? t('detecting') : t('detectLocation')}
+              </Text>
+            </Pressable>
+
+            <HomeMap
+              address={serviceAddress || activeAddress.line}
+              latitude={activeAddress.latitude}
+              longitude={activeAddress.longitude}
+              height={120}
+              showAddressChip={false}
+            />
+
+            {locationError ? (
+              <View style={styles.inlineErrorBox}>
+                <Text style={styles.inlineErrorText}>{locationError}</Text>
+              </View>
+            ) : null}
           </View>
 
-          {/* Issue Description */}
-          <Text style={styles.sectionTitle}>Issue Description</Text>
-          <Input
-            value={issueDescription}
-            onChangeText={(text) => {
-              setIssueDescription(text);
-              if (errorMessage) setErrorMessage(null);
-            }}
-            placeholder="Describe what needs to be fixed... e.g. The kitchen sink pipe is leaking."
-            multiline
-            numberOfLines={4}
-            containerStyle={styles.issueInput}
-          />
+          {/* 4. Issue Description (scrolls into view above keyboard when focused) */}
+          <View
+            style={styles.sectionBlock}
+            onLayout={(e) => {
+              issueSectionYRef.current = e.nativeEvent.layout.y;
+            }}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{t('issueDescription')}</Text>
+              <View
+                style={[
+                  styles.wordCounterPill,
+                  charsValid && styles.wordCounterPillValid,
+                  Boolean(descriptionError) && styles.wordCounterPillError,
+                ]}>
+                <Text
+                  style={[
+                    styles.wordCounterText,
+                    charsValid && styles.wordCounterTextValid,
+                    Boolean(descriptionError) && styles.wordCounterTextError,
+                  ]}>
+                  {charCount} / 50 {t('wordsCounterLabel')}
+                </Text>
+              </View>
+            </View>
 
-          <View style={styles.noticeCard}>
-            <Info size={18} color={Colors.textSecondary} strokeWidth={2} />
-            <Text style={styles.noticeText}>
-              No default 20% upfront. Partial hours are billed at half price, and extra items are
-              charged only if you approve them in chat.
-            </Text>
+            <Input
+              value={issueDescription}
+              onFocus={scrollIssueIntoView}
+              onChangeText={(text) => {
+                setIssueDescription(text);
+                if (descriptionError && text.trim().length >= 50) {
+                  setDescriptionError(null);
+                }
+              }}
+              placeholder={t('issuePlaceholder')}
+              multiline
+              numberOfLines={4}
+              error={descriptionError}
+            />
           </View>
-        </ScrollView>
 
-        <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
-          <View>
-            <Text style={styles.totalEyebrow}>TOTAL EST.</Text>
-            <Text style={styles.totalAmount}>
-              {worker ? formatLkr(Number(worker.hourly_rate_lkr)) : 'LKR 2,000'}
-            </Text>
-            <Text style={styles.totalSub}>for 1 hour</Text>
+          {/* 5. Attach Photos */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{t('photosSection')}</Text>
+              <Text style={styles.photoCountText}>{photos.length} / 10</Text>
+            </View>
+
+            <View style={styles.photoGrid}>
+              {photos.map((uri, idx) => (
+                <View key={`${uri}-${idx}`} style={styles.photoSlot}>
+                  <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" />
+                  <Pressable
+                    onPress={() => handleRemovePhoto(idx)}
+                    style={styles.removePhotoBtn}
+                    hitSlop={6}>
+                    <X size={11} color={Colors.textInverse} strokeWidth={2.5} />
+                  </Pressable>
+                </View>
+              ))}
+
+              {photos.length < 10 ? (
+                <Pressable onPress={() => void handlePickPhotos()} style={styles.addPhotoAction}>
+                  <Plus size={18} color={Colors.primaryBright} strokeWidth={2.2} />
+                  <Text style={styles.addPhotoText}>{t('addPhotos')}</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
 
-          <Pressable onPress={handleConfirm} style={styles.confirmBtn}>
-            <Text style={styles.confirmBtnText}>Confirm</Text>
+          {/* 6. Service Details Card */}
+          <View style={styles.serviceDetailsCard}>
+            <View style={styles.sdHeader}>
+              <Text style={styles.sdTitle}>{t('serviceDetailsTitle')}</Text>
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  setBillingSheetOpen(true);
+                }}
+                style={styles.infoIconBtn}
+                hitSlop={8}>
+                <Info size={16} color={Colors.primary} strokeWidth={2.2} />
+              </Pressable>
+            </View>
+
+            <View style={styles.sdRow}>
+              <Text style={styles.sdKey}>{t('hourlyRateLabel')}:</Text>
+              <Text style={styles.sdVal}>{rateFormatted}</Text>
+            </View>
+            <View style={styles.sdRow}>
+              <Text style={styles.sdKey}>{t('estimatedDurationLabel')}:</Text>
+              <Text style={styles.sdVal}>{t('oneHourHalfPartial')}</Text>
+            </View>
+            <View style={styles.sdDivider} />
+            <View style={styles.sdRow}>
+              <Text style={styles.sdTotalKey}>{t('totalOneHourLabel')}:</Text>
+              <Text style={styles.sdTotalVal}>{rateFormatted}</Text>
+            </View>
+          </View>
+
+          {/* Confirm CTA */}
+          <Pressable
+            onPress={() => void handleConfirm()}
+            disabled={submitting}
+            style={styles.confirmFullBtn}>
+            <Text style={styles.confirmFullBtnText}>{t('confirmBooking')}</Text>
             <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />
           </Pressable>
-        </View>
+          <Text style={styles.totalHintFooter}>
+            {t('totalEstimatedFooter')}: {rateFormatted} • {t('payActualHoursWorked')}
+          </Text>
+        </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Billing Explanation Dropup Sheet */}
+      <BottomSheetModal
+        visible={billingSheetOpen}
+        onClose={() => setBillingSheetOpen(false)}>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>{t('billingModalTitle')}</Text>
+          <Pressable
+            onPress={() => setBillingSheetOpen(false)}
+            style={styles.sheetCloseBtn}
+            hitSlop={8}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.sheetBody}>
+          <View style={styles.ruleItem}>
+            <View style={styles.ruleDot} />
+            <View style={styles.ruleCopy}>
+              <Text style={styles.ruleTitle}>{t('billingRule1Title')}</Text>
+              <Text style={styles.ruleDesc}>{t('billingRule1Desc')}</Text>
+            </View>
+          </View>
+
+          <View style={styles.ruleItem}>
+            <View style={styles.ruleDot} />
+            <View style={styles.ruleCopy}>
+              <Text style={styles.ruleTitle}>{t('billingRule2Title')}</Text>
+              <Text style={styles.ruleDesc}>{t('billingRule2Desc')}</Text>
+            </View>
+          </View>
+
+          <View style={styles.ruleItem}>
+            <View style={styles.ruleDot} />
+            <View style={styles.ruleCopy}>
+              <Text style={styles.ruleTitle}>{t('billingRule3Title')}</Text>
+              <Text style={styles.ruleDesc}>{t('billingRule3Desc')}</Text>
+            </View>
+          </View>
+
+          <Button label={t('close')} onPress={() => setBillingSheetOpen(false)} />
+        </ScrollView>
+      </BottomSheetModal>
+
+      <LocationSheet
+        visible={locationSheetOpen}
+        onClose={() => setLocationSheetOpen(false)}
+      />
     </View>
   );
 }
@@ -352,13 +1020,15 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
+    backgroundColor: Colors.background,
   },
   backBtn: {
     width: 40,
     height: 40,
-    borderRadius: Radii.pill,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -372,25 +1042,29 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.xxl,
+    paddingTop: Spacing.lg,
+    gap: Spacing.xl,
   },
-  bannerWrap: {
-    marginBottom: Spacing.lg,
-  },
-  workerHeader: {
+  workerCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.lg,
-    marginBottom: Spacing.xxl,
-  },
-  portraitWrap: {
-    width: 78,
-    height: 78,
-    borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
+    gap: Spacing.md,
+    padding: Spacing.lg,
+    borderRadius: 20,
+    backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  avatarContainer: {
+    position: 'relative',
+  },
+  portraitWrap: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1.5,
+    borderColor: Colors.accentBorder,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -401,237 +1075,550 @@ const styles = StyleSheet.create({
   },
   portraitFallback: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 22,
-    color: Colors.textPrimary,
+    fontSize: 18,
+    color: Colors.primary,
+  },
+  onlineDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#10B981',
+    borderWidth: 2,
+    borderColor: Colors.background,
   },
   workerMeta: {
     flex: 1,
-    gap: 5,
+    gap: 3,
   },
   workerTopLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  catBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  catBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
-  },
-  ratingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.warningBg,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
-  },
-  ratingText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.warning,
+    gap: Spacing.sm,
   },
   nameRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
   workerName: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h2,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+    flexShrink: 1,
+  },
+  ratePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+  },
+  ratePillText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 11.5,
+    color: Colors.primaryBright,
+  },
+  workerRoleLine: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+  },
+  workerStatsLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  ratingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.warningBg,
+  },
+  ratingText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11.5,
     color: Colors.textPrimary,
   },
-  workerRate: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
+  jobsCountText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textMuted,
+  },
+  sectionBlock: {
+    gap: Spacing.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    gap: Spacing.sm,
   },
   sectionTitle: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h3,
+    fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
-    marginBottom: Spacing.sm,
   },
   sectionSub: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
+    color: Colors.primaryBright,
+  },
+  calendarCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    padding: Spacing.md,
+    gap: Spacing.md,
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  quickDatePill: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+  },
+  quickDatePillActive: {
+    backgroundColor: Colors.surfaceTint,
+    borderColor: Colors.primaryBright,
+  },
+  quickDateText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
     color: Colors.textSecondary,
   },
-  daysRow: {
-    gap: Spacing.sm,
-    paddingBottom: Spacing.md,
+  quickDateTextActive: {
+    color: Colors.primary,
   },
-  dayCard: {
-    width: 60,
-    height: 70,
-    borderRadius: Radii.card,
+  calHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  calMonthLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  calMonthTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 15,
+    color: Colors.textPrimary,
+  },
+  calNavBtns: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  calNavBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calNavBtnDisabled: {
+    opacity: 0.35,
+  },
+  calWeekRow: {
+    flexDirection: 'row',
+  },
+  calWeekLabel: {
+    width: '14.2857%',
+    textAlign: 'center',
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  calGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 4,
+  },
+  calCellSlot: {
+    width: '14.2857%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calCellBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  calCellBtnActive: {
+    backgroundColor: Colors.primaryBright,
+  },
+  calCellBtnDisabled: {
+    opacity: 0.3,
+  },
+  calCellNum: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 13.5,
+    color: Colors.textPrimary,
+  },
+  calCellNumActive: {
+    color: Colors.textInverse,
+    fontFamily: Typography.fonts.headingBold,
+  },
+  calCellNumDisabled: {
+    color: Colors.textMuted,
+  },
+  calTodayDot: {
+    position: 'absolute',
+    bottom: 4,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.primaryBright,
+  },
+  fieldBoxError: {
+    borderColor: Colors.danger,
+    backgroundColor: Colors.dangerBg,
+  },
+  inlineErrorBox: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: Colors.dangerBg,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+  },
+  inlineErrorText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: Typography.sizes.caption,
+    color: Colors.danger,
+  },
+  timeSectionWrap: {
+    gap: Spacing.sm,
+    borderRadius: 16,
+  },
+  timeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: Spacing.sm,
+  },
+  timePill: {
+    width: '48.5%',
+    height: 44,
+    borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
   },
-  dayCardActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
-  },
-  dayWeekday: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: 12,
-    color: Colors.textSecondary,
-  },
-  dayNum: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 18,
-    color: Colors.textPrimary,
-  },
-  dayTextActive: {
-    color: Colors.textInverse,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginBottom: Spacing.xxl,
-  },
-  timeChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  timeChipActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
+  timePillActive: {
+    backgroundColor: Colors.primaryBright,
+    borderColor: Colors.primaryBright,
   },
   timeText: {
     fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
+    fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
   },
   timeTextActive: {
     color: Colors.textInverse,
   },
-  locationCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: Spacing.xxl,
-  },
-  locationIcon: {
-    width: 38,
-    height: 38,
+  customTimeBtn: {
+    height: 44,
     borderRadius: Radii.pill,
+    borderWidth: 1.25,
+    borderColor: Colors.accentBorder,
     backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  locationCopy: {
-    flex: 1,
+  customTimeBtnActive: {
+    backgroundColor: Colors.surfaceTint,
+    borderColor: Colors.primaryBright,
   },
-  locationTitle: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-  },
-  locationAddress: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  editLink: {
+  customTimeBtnText: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primaryBright,
   },
-  issueInput: {
-    marginBottom: Spacing.lg,
+  customTimeBtnTextActive: {
+    color: Colors.primary,
   },
-  noticeCard: {
+  customTimeAdjuster: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.sm,
-    padding: Spacing.lg,
-    borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
+    padding: Spacing.md,
+    borderRadius: 14,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  noticeText: {
-    flex: 1,
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    lineHeight: 19,
-  },
-  bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.background,
-  },
-  totalEyebrow: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    color: Colors.textSecondary,
-  },
-  totalAmount: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 22,
-    color: Colors.textPrimary,
-  },
-  totalSub: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
-  confirmBtn: {
+  stepperGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    backgroundColor: Colors.accent,
-    borderRadius: Radii.pill,
-    paddingHorizontal: Spacing.xxl,
-    height: 52,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.borderInput,
+    borderRadius: 12,
+    padding: 4,
   },
-  confirmBtnText: {
+  stepBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepValue: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  colon: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 18,
+    color: Colors.textPrimary,
+  },
+  ampmToggle: {
+    paddingHorizontal: 14,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ampmText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+  },
+  locationCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
+    borderRadius: Radii.input,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.25,
+    borderColor: Colors.borderInput,
+  },
+  locationCardError: {
+    borderColor: Colors.danger,
+    backgroundColor: Colors.dangerBg,
+  },
+  locationAddress: {
+    flex: 1,
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  locationRightIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  detectExternalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.background,
+    borderWidth: 1.25,
+    borderColor: Colors.accentBorder,
+  },
+  detectExternalText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primaryBright,
+  },
+  wordCounterPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceMuted,
+  },
+  wordCounterPillValid: {
+    backgroundColor: Colors.successBg,
+  },
+  wordCounterPillError: {
+    backgroundColor: Colors.dangerBg,
+  },
+  wordCounterText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  wordCounterTextValid: {
+    color: Colors.success,
+  },
+  wordCounterTextError: {
+    color: Colors.danger,
+  },
+  photoCountText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+  },
+  photoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 10,
+  },
+  photoSlot: {
+    width: 72,
+    height: 72,
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  photoThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  removePhotoBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(11, 19, 36, 0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addPhotoAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 52,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.surfaceTint,
+  },
+  addPhotoText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+  },
+  serviceDetailsCard: {
+    padding: Spacing.lg,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: Spacing.sm,
+  },
+  sdHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  sdTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  infoIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sdRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  sdKey: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    flexShrink: 0,
+  },
+  sdVal: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right',
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textPrimary,
+  },
+  sdDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: 4,
+  },
+  sdTotalKey: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  sdTotalVal: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 16,
+    color: Colors.primaryBright,
+  },
+  confirmFullBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 54,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.textPrimary,
+  },
+  confirmFullBtnText: {
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: Typography.sizes.body,
     color: Colors.textInverse,
+  },
+  totalHintFooter: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    marginTop: -10,
   },
   confirmedRoot: {
     flex: 1,
@@ -643,7 +1630,7 @@ const styles = StyleSheet.create({
   confirmedIcon: {
     width: 72,
     height: 72,
-    borderRadius: Radii.pill,
+    borderRadius: 36,
     backgroundColor: Colors.successBg,
     borderWidth: 1,
     borderColor: Colors.successBorder,
@@ -673,14 +1660,19 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'flex-start',
     gap: Spacing.md,
   },
   summaryLabel: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
+    flexShrink: 0,
   },
   summaryValue: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right',
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
@@ -688,5 +1680,61 @@ const styles = StyleSheet.create({
   confirmedActions: {
     width: '100%',
     gap: Spacing.md,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  sheetTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  sheetCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBody: {
+    padding: Spacing.xl,
+    gap: Spacing.lg,
+  },
+  ruleItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  ruleDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primaryBright,
+    marginTop: 5,
+  },
+  ruleCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  ruleTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+  },
+  ruleDesc: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    lineHeight: 20,
   },
 });

@@ -17,7 +17,7 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 
-type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost';
+type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 
 interface ButtonProps extends Omit<PressableProps, 'style'> {
   label: string;
@@ -57,13 +57,13 @@ export function Button({
 
   const handlePressIn: PressableProps['onPressIn'] = (event) => {
     if (!isDisabled) {
-      scale.value = withSpring(0.975, { damping: 18, stiffness: 320 });
+      scale.value = withSpring(0.96, { damping: 16, stiffness: 340 });
     }
     onPressIn?.(event);
   };
 
   const handlePressOut: PressableProps['onPressOut'] = (event) => {
-    scale.value = withSpring(1, { damping: 16, stiffness: 280 });
+    scale.value = withSpring(1, { damping: 14, stiffness: 280 });
     onPressOut?.(event);
   };
 
@@ -82,7 +82,9 @@ export function Button({
         ? styles.secondaryContainer
         : variant === 'outline'
           ? styles.outlineContainer
-          : styles.ghostContainer;
+          : variant === 'danger'
+            ? styles.dangerContainer
+            : styles.ghostContainer;
 
   const variantLabelStyle =
     variant === 'primary'
@@ -91,10 +93,12 @@ export function Button({
         ? styles.secondaryLabel
         : variant === 'outline'
           ? styles.outlineLabel
-          : styles.ghostLabel;
+          : variant === 'danger'
+            ? styles.dangerLabel
+            : styles.ghostLabel;
 
   const spinnerColor =
-    variant === 'primary' ? Colors.textInverse : Colors.accent;
+    variant === 'primary' || variant === 'danger' ? Colors.textInverse : Colors.accent;
 
   return (
     <AnimatedPressable
@@ -157,6 +161,11 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: Spacing.md,
   },
+  dangerContainer: {
+    backgroundColor: Colors.error,
+    borderWidth: 1,
+    borderColor: Colors.error,
+  },
   disabled: {
     opacity: 0.5,
   },
@@ -177,5 +186,8 @@ const styles = StyleSheet.create({
   ghostLabel: {
     color: Colors.textPrimary,
     fontSize: Typography.sizes.callout,
+  },
+  dangerLabel: {
+    color: Colors.textInverse,
   },
 });

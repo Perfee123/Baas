@@ -8,6 +8,13 @@ export interface PasswordChecklist {
 }
 
 /**
+ * Strips control characters and normalizes whitespace from user text input.
+ */
+export function sanitizeTextInput(input: string): string {
+  return input.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+}
+
+/**
  * Evaluates live password requirements for Create Account.
  */
 export function getPasswordChecklist(password: string): PasswordChecklist {
@@ -26,7 +33,7 @@ export function getPasswordChecklist(password: string): PasswordChecklist {
  * Validates an email address and returns an error message or null.
  */
 export function validateEmail(email: string): string | null {
-  const trimmed = email.trim();
+  const trimmed = sanitizeTextInput(email);
   if (!trimmed) {
     return 'Please enter your email address.';
   }
@@ -56,7 +63,7 @@ export function validatePassword(password: string, isSignUp = false): string | n
  * Validates a full name for onboarding.
  */
 export function validateFullName(name: string): string | null {
-  const trimmed = name.trim();
+  const trimmed = sanitizeTextInput(name);
   if (!trimmed) {
     return 'Please enter your full name.';
   }
@@ -64,6 +71,15 @@ export function validateFullName(name: string): string | null {
     return 'Please enter at least 2 characters for your name.';
   }
   return null;
+}
+
+/**
+ * Counts words cleanly for minimum-word validations (e.g. 50-word issue description).
+ */
+export function countWords(text: string): number {
+  const cleaned = sanitizeTextInput(text);
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
 }
 
 /**

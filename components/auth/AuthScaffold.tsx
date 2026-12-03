@@ -22,11 +22,12 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { ArrowLeft } from 'lucide-react-native';
+import { GeometricPattern } from '@/components/ui/GeometricPattern';
 import { Colors, Radii, Spacing } from '@/constants/theme';
 
 export interface KeyboardScrollContextValue {
@@ -57,10 +58,8 @@ interface AuthScaffoldProps {
 }
 
 /**
- * PickMe/Uber-inspired clean light auth container:
- * - Natural in-flow buttons (never jump to the top when keyboard opens)
- * - keyboardShouldPersistTaps="always" so Show Password / Forgot Password work while typing
- * - Optional patterned architectural top card
+ * AuthScaffold with inward-curving white sheet rising into a compact ~28% patterned hero header
+ * (matching the uploaded mockup geometry).
  */
 export function AuthScaffold({
   children,
@@ -241,47 +240,31 @@ export function AuthScaffold({
                 style={[
                   styles.patternHeader,
                   {
-                    paddingTop: insets.top + Spacing.md,
+                    paddingTop: insets.top + Spacing.lg,
                     paddingLeft: Math.max(Spacing.xxl, insets.left),
                     paddingRight: Math.max(Spacing.xxl, insets.right),
                   },
                 ]}>
+                {/* Soft sky-cobalt wash + architectural pattern */}
                 <Svg
                   width="100%"
                   height="100%"
-                  viewBox="0 0 400 220"
+                  viewBox="0 0 360 220"
                   preserveAspectRatio="none"
                   style={StyleSheet.absoluteFill}
                   pointerEvents="none">
-                  <Circle
-                    cx="350"
-                    cy="35"
-                    r="86"
-                    stroke="rgba(17, 24, 39, 0.045)"
-                    strokeWidth="1.5"
-                    fill="none"
-                  />
-                  <Circle
-                    cx="350"
-                    cy="35"
-                    r="56"
-                    stroke="rgba(17, 24, 39, 0.04)"
-                    strokeWidth="1.5"
-                    fill="none"
-                  />
-                  <Path
-                    d="M-20 165 C 70 120, 175 205, 290 155 C 345 132, 385 145, 420 160"
-                    stroke="rgba(17, 24, 39, 0.055)"
-                    strokeWidth="2"
-                    fill="none"
-                  />
-                  <Path
-                    d="M-20 190 C 90 150, 210 220, 325 178 C 365 162, 395 170, 420 182"
-                    stroke="rgba(17, 24, 39, 0.035)"
-                    strokeWidth="1.5"
-                    fill="none"
-                  />
+                  <Defs>
+                    <LinearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
+                      <Stop offset="0%" stopColor="#DBEAFE" />
+                      <Stop offset="55%" stopColor="#EFF6FF" />
+                      <Stop offset="100%" stopColor="#E0F2FE" />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="360" height="220" fill="url(#heroGrad)" />
+                  <Circle cx="46" cy="44" r="70" fill="rgba(255,255,255,0.45)" />
+                  <Circle cx="320" cy="140" r="85" fill="rgba(37,99,235,0.08)" />
                 </Svg>
+                <GeometricPattern tone="light" variant="editorial" />
 
                 <View style={styles.inner}>
                   {(showBack || topRight) ? (
@@ -305,7 +288,9 @@ export function AuthScaffold({
                     </View>
                   ) : null}
 
-                  <View style={styles.headerSlot}>{header}</View>
+                  <Animated.View entering={FadeIn.duration(180)} style={styles.headerSlot}>
+                    {header}
+                  </Animated.View>
                 </View>
               </View>
             ) : (
@@ -313,7 +298,7 @@ export function AuthScaffold({
                 style={[
                   styles.plainTop,
                   {
-                    paddingTop: insets.top + Spacing.md,
+                    paddingTop: insets.top + Spacing.sm,
                     paddingLeft: Math.max(Spacing.xxl, insets.left),
                     paddingRight: Math.max(Spacing.xxl, insets.right),
                   },
@@ -345,10 +330,12 @@ export function AuthScaffold({
               </View>
             )}
 
+            {/* White bottom sheet curving UPWARD / INWARD into the hero header */}
             <Animated.View
-              entering={FadeIn.duration(140)}
+              entering={FadeInUp.duration(200)}
               style={[
                 styles.bodyWrap,
+                showHeaderPattern && Boolean(header) && styles.inwardSheet,
                 {
                   paddingLeft: Math.max(Spacing.xxl, insets.left),
                   paddingRight: Math.max(Spacing.xxl, insets.right),
@@ -374,17 +361,19 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: Spacing.xxl,
   },
   patternHeader: {
-    backgroundColor: Colors.surfaceSecondary,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    paddingBottom: Spacing.xxl,
-    marginBottom: Spacing.xxl,
+    backgroundColor: Colors.surfaceTint,
+    paddingBottom: 62,
     overflow: 'hidden',
+  },
+  inwardSheet: {
+    marginTop: -24,
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: 34,
+    borderTopRightRadius: 34,
+    paddingTop: Spacing.xxxl,
   },
   plainTop: {
     paddingBottom: Spacing.sm,
@@ -401,7 +390,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
     minHeight: 40,
   },
   backButton: {
@@ -415,7 +404,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backButtonPressed: {
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surface,
   },
   headerSlot: {
     alignItems: 'center',

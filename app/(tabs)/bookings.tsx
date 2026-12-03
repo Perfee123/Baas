@@ -1,143 +1,986 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  RefreshControl,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { CalendarCheck, MapPin } from 'lucide-react-native';
+import { type RelativePathString, useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  CalendarCheck,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  CreditCard,
+  Download,
+  Edit3,
+  FileText,
+  MapPin,
+  MessageSquare,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RotateCcw,
+  Star,
+  Tag,
+  Users,
+  X,
+} from 'lucide-react-native';
+import { BookingStageTracker } from '@/components/marketplace/BookingStageTracker';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { StatusBanner } from '@/components/ui/StatusBanner';
+import { Input } from '@/components/ui/Input';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAuth } from '@/context/AuthContext';
-import { supabase } from '@/lib/supabase';
-import type { Job } from '@/types/database';
+import {
+  type CustomerJobItem,
+  useAppState,
+} from '@/context/AppStateContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
+import { shareJobInvoicePdf } from '@/utils/pdfGenerator';
 import { formatLkr } from '@/utils/validation';
+
+const TIP_OPTIONS = [0, 200, 500, 1000];
 
 export default function BookingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { t } = useLanguage();
+  const { jobs, workers, threads, submitReview, acceptGigOffer, toggleGigActive } =
+    useAppState();
 
-  const loadJobs = useCallback(async () => {
-    setError(null);
-    if (!user?.id) {
-      setJobs([]);
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
+  const [segment, setSegment] = useState<'active' | 'gigs' | 'completed'>('active');
+  const [showCancelledOnly, setShowCancelledOnly] = useState(false);
 
-    try {
-      const { data, error: fetchError } = await supabase
-        .from('jobs')
-        .select('*')
-        .eq('customer_id', user.id)
-        .order('created_at', { ascending: false });
+  const [reviewJob, setReviewJob] = useState<CustomerJobItem | null>(null);
+  const [invoiceJob, setInvoiceJob] = useState<CustomerJobItem | null>(null);
+  const [offersGig, setOffersGig] = useState<CustomerJobItem | null>(null);
+  const [declinedOfferWorkerIds, setDeclinedOfferWorkerIds] = useState<string[]>([]);
 
-      if (fetchError) {
-        setJobs([]);
-      } else {
-        setJobs((data as Job[]) ?? []);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const [downloadedPdfIds, setDownloadedPdfIds] = useState<Record<string, boolean>>({});
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const [togglingGigId, setTogglingGigId] = useState<string | null>(null);
+  const [gigFeedback, setGigFeedback] = useState<string | null>(null);
+
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [tipLkr, setTipLkr] = useState(200);
+
+  const cancelledCount = useMemo(
+    () => jobs.filter((j) => j.status === 'cancelled').length,
+    [jobs]
+  );
+
+  const visibleJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (segment === 'gigs') return job.bookingType === 'public_post' && job.status === 'open';
+      if (segment === 'completed') {
+        return showCancelledOnly ? job.status === 'cancelled' : job.status === 'completed';
       }
-    } catch {
-      setJobs([]);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [user?.id]);
+      return (
+        job.bookingType === 'direct' &&
+        job.status !== 'completed' &&
+        job.status !== 'cancelled'
+      );
+    });
+  }, [jobs, segment, showCancelledOnly]);
 
-  useEffect(() => {
-    void loadJobs();
-  }, [loadJobs]);
+  const sectionSummaryText = useMemo(() => {
+    const count = visibleJobs.length;
+    if (segment === 'gigs') {
+      return t('youGotGigsSummary').replace('{count}', String(count));
+    }
+    if (segment === 'completed') {
+      if (showCancelledOnly) {
+        return t('youGotCancelledSummary').replace('{count}', String(count));
+      }
+      return t('youGotCompletedSummary').replace('{count}', String(count));
+    }
+    return t('youGotActiveSummary').replace('{count}', String(count));
+  }, [segment, showCancelledOnly, t, visibleJobs.length]);
+
+  const matchingOffers = useMemo(() => {
+    if (!offersGig) return [];
+    const sameCat = workers.filter(
+      (w) => w.category_id === offersGig.categoryId && !declinedOfferWorkerIds.includes(w.id)
+    );
+    const pool = (sameCat.length > 0 ? sameCat : workers).filter(
+      (w) => !declinedOfferWorkerIds.includes(w.id)
+    );
+    return pool.slice(0, 3).map((w, idx) => ({
+      worker: w,
+      quotedLkr:
+        (offersGig.budgetLkr ?? Number(w.hourly_rate_lkr) * 2) + (idx === 0 ? 0 : idx * 250),
+      etaLabel:
+        idx === 0
+          ? 'Can arrive in 25 mins'
+          : idx === 1
+            ? 'Available today 3:00 PM'
+            : 'Available tomorrow',
+    }));
+  }, [declinedOfferWorkerIds, offersGig, workers]);
+
+  const openChatForJob = (job: CustomerJobItem) => {
+    hapticLight();
+    const match = threads.find((tr) => tr.jobId === job.id || tr.workerId === job.workerId);
+    if (match) {
+      router.push({ pathname: '/chat/[id]', params: { id: match.id } });
+    } else {
+      router.push('/(tabs)/chats');
+    }
+  };
+
+  const openJobDetail = (job: CustomerJobItem) => {
+    hapticLight();
+    router.push({ pathname: '/booking-detail' as RelativePathString, params: { jobId: job.id } });
+  };
+
+  const handleToggleGig = (job: CustomerJobItem) => {
+    if (togglingGigId) return;
+    const wasPaused = Boolean(job.isGigPaused);
+    hapticLight();
+    setTogglingGigId(job.id);
+    setGigFeedback(null);
+    setTimeout(() => {
+      toggleGigActive(job.id);
+      setTogglingGigId(null);
+      hapticSuccess();
+      setGigFeedback(wasPaused ? t('successfullyReactivated') : t('successfullyDeactivated'));
+    }, 450);
+  };
+
+  const handleSaveReview = () => {
+    if (!reviewJob) return;
+    hapticSuccess();
+    submitReview(reviewJob.id, rating, comment.trim(), tipLkr);
+    setReviewJob(null);
+    setComment('');
+    setRating(5);
+    setTipLkr(200);
+  };
+
+  const handleCloseReviewModal = () => {
+    hapticLight();
+    setReviewJob(null);
+  };
+
+  const handleDownloadInvoice = async (job: CustomerJobItem) => {
+    hapticLight();
+    setPdfError(null);
+    setDownloadingPdfId(job.id);
+    try {
+      const linkedThread = threads.find((tr) => tr.jobId === job.id);
+      const approvalItems = linkedThread?.messages
+        .slice()
+        .reverse()
+        .find((m) => m.type === 'approval_card' && m.approval)?.approval?.items;
+      const result = await shareJobInvoicePdf(job, approvalItems);
+      if (result.error) {
+        setPdfError(result.error);
+      } else {
+        setDownloadedPdfIds((prev) => ({ ...prev, [job.id]: true }));
+        hapticSuccess();
+      }
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   return (
     <View style={[styles.safeArea, { paddingTop: insets.top }]}>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 110 },
+          { paddingBottom: insets.bottom + 108 },
         ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void loadJobs();
+        showsVerticalScrollIndicator={false}>
+        <View style={styles.headerRow}>
+          <View style={styles.headerCopy}>
+            <Text style={styles.heading}>{t('bookingsGigsTitle')}</Text>
+            <Text style={styles.subheading}>{t('myJobsSubtitle')}</Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              router.push('/post-gig');
             }}
-            tintColor={Colors.accent}
-          />
-        }>
-        <Text style={styles.heading}>My Jobs</Text>
-        <Text style={styles.subheading}>
-          Track active bookings, approvals, and past invoices.
-        </Text>
+            style={styles.plusBtn}
+            hitSlop={8}
+            accessibilityLabel={t('postAGig')}>
+            <Plus size={20} color={Colors.textPrimary} strokeWidth={2.2} />
+          </Pressable>
+        </View>
 
-        {error ? (
-          <View style={styles.bannerWrap}>
-            <StatusBanner message={error} tone="error" />
+        <View style={styles.segmentWrap}>
+          <SegmentedControl
+            value={segment}
+            onChange={(next) => {
+              setSegment(next);
+              setGigFeedback(null);
+              if (next !== 'completed') {
+                setShowCancelledOnly(false);
+              }
+            }}
+            options={[
+              { key: 'active', label: t('activeTab') },
+              { key: 'gigs', label: t('gigsTab') },
+              { key: 'completed', label: t('completedTab') },
+            ]}
+          />
+        </View>
+
+        {/* Section Count Summary + Completed Declined/Cancelled Toggle */}
+        <View style={styles.sectionSummaryBar}>
+          <Text style={styles.sectionSummaryText}>{sectionSummaryText}</Text>
+
+          {segment === 'completed' ? (
+            <Pressable
+              onPress={() => {
+                hapticSelect();
+                setShowCancelledOnly((v) => !v);
+              }}
+              style={[
+                styles.cancelledTogglePill,
+                showCancelledOnly && styles.cancelledTogglePillActive,
+              ]}>
+              <AlertTriangle
+                size={12}
+                color={showCancelledOnly ? Colors.textInverse : Colors.danger}
+              />
+              <Text
+                style={[
+                  styles.cancelledToggleText,
+                  showCancelledOnly && styles.cancelledToggleTextActive,
+                ]}>
+                {showCancelledOnly
+                  ? t('showingCancelledBtn')
+                  : `${t('showCancelledBtn')} (${cancelledCount})`}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {gigFeedback && segment === 'gigs' ? (
+          <View style={styles.gigFeedbackBanner}>
+            <CheckCircle2 size={16} color={Colors.success} />
+            <Text style={styles.gigFeedbackText}>{gigFeedback}</Text>
           </View>
         ) : null}
 
-        {loading ? (
-          <View style={styles.loaderWrap}>
-            <ActivityIndicator size="large" color={Colors.accent} />
-          </View>
-        ) : jobs.length === 0 ? (
+        {visibleJobs.length === 0 ? (
           <Card surface="secondary" radius="lg" padding="lg" style={styles.emptyCard}>
             <View style={styles.iconBadge}>
-              <CalendarCheck size={28} color={Colors.accent} strokeWidth={2} />
+              <CalendarCheck size={28} color={Colors.primaryBright} strokeWidth={2} />
             </View>
-            <Text style={styles.emptyTitle}>No jobs booked yet</Text>
-            <Text style={styles.emptyBody}>
-              Find a verified electrician, plumber, or AC technician near you to get started.
-            </Text>
+            <Text style={styles.emptyTitle}>{t('noJobsTitle')}</Text>
+            <Text style={styles.emptyBody}>{t('noJobsBody')}</Text>
             <Button
-              label="Explore Professionals"
-              onPress={() => router.push('/(tabs)')}
+              label={segment === 'gigs' ? t('postAGig') : t('explorePros')}
+              onPress={() => router.push(segment === 'gigs' ? '/post-gig' : '/(tabs)')}
               style={styles.ctaBtn}
             />
           </Card>
         ) : (
           <View style={styles.list}>
-            {jobs.map((job) => (
-              <Card key={job.id} surface="primary" radius="lg" padding="lg">
-                <View style={styles.jobHeader}>
-                  <Text style={styles.jobTitle}>{job.title}</Text>
-                  <View style={styles.statusPill}>
-                    <Text style={styles.statusText}>{job.status.replace(/_/g, ' ')}</Text>
-                  </View>
-                </View>
-                <Text style={styles.jobDesc} numberOfLines={2}>
-                  {job.description}
-                </Text>
-                <View style={styles.jobFooter}>
-                  <Text style={styles.jobRate}>
-                    {formatLkr(Number(job.hourly_rate_lkr))}/hr
-                  </Text>
-                  <View style={styles.addressChip}>
-                    <MapPin size={12} color={Colors.textSecondary} />
-                    <Text numberOfLines={1} style={styles.jobAddress}>
-                      {job.address}
+            {visibleJobs.map((job) => {
+              const isPaid =
+                job.paymentStatus === 'paid' || job.paymentStatus === 'cash_deposited';
+              const isInProgress = job.status === 'in_progress';
+              const isCancelled = job.status === 'cancelled';
+              const isPausedGig = Boolean(job.isGigPaused);
+              const isPdfDone = Boolean(downloadedPdfIds[job.id]);
+              const isToggling = togglingGigId === job.id;
+
+              const badgeBg = isCancelled
+                ? Colors.dangerBg
+                : isPausedGig
+                  ? Colors.warningBg
+                  : job.status === 'completed'
+                    ? Colors.surfaceMuted
+                    : isInProgress || job.status === 'accepted'
+                      ? Colors.successBg
+                      : Colors.surfaceTint;
+              const badgeText = isCancelled
+                ? Colors.danger
+                : isPausedGig
+                  ? Colors.amber
+                  : job.status === 'completed'
+                    ? Colors.textSecondary
+                    : isInProgress || job.status === 'accepted'
+                      ? Colors.success
+                      : Colors.primaryBright;
+              const badgeLabel = isCancelled
+                ? job.cancelledBy === 'worker'
+                  ? t('cancelledByProBadge')
+                  : t('cancelledBadge')
+                : isPausedGig
+                  ? t('pausedStatus')
+                  : job.status === 'open'
+                    ? t('openStatus')
+                    : job.status === 'completed'
+                      ? t('completedStatus')
+                      : job.status === 'in_progress'
+                        ? t('activeStatus')
+                        : t('pendingStatus');
+
+              const isDetailClickable = segment === 'active' || segment === 'completed';
+
+              return (
+                <Pressable
+                  key={job.id}
+                  onPress={isDetailClickable ? () => openJobDetail(job) : undefined}
+                  style={({ pressed }) => [
+                    styles.jobCard,
+                    isDetailClickable && pressed && { opacity: 0.94 },
+                  ]}>
+                  <View style={styles.jobTopLine}>
+                    <Text numberOfLines={1} style={styles.jobTitle}>
+                      {job.title}
                     </Text>
+                    <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
+                      <Text style={[styles.statusBadgeText, { color: badgeText }]}>
+                        {badgeLabel}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              </Card>
-            ))}
+
+                  <Text style={styles.jobDesc} numberOfLines={2}>
+                    {job.description}
+                  </Text>
+
+                  {isCancelled && job.cancellationReason ? (
+                    <View style={styles.cancelNoteBox}>
+                      <AlertTriangle size={14} color={Colors.danger} />
+                      <Text numberOfLines={2} style={styles.cancelNoteText}>
+                        {job.cancellationReason}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.metaChipsRow}>
+                    <View style={styles.metaChip}>
+                      <Tag size={12} color={Colors.textSecondary} />
+                      <Text style={styles.metaChipText}>{job.categoryName}</Text>
+                    </View>
+                    <View style={styles.metaChip}>
+                      <MapPin size={12} color={Colors.textSecondary} />
+                      <Text numberOfLines={1} style={styles.metaChipText}>
+                        {job.address}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.budgetRow}>
+                    <View>
+                      <Text style={styles.budgetLabel}>
+                        {job.budgetLkr ? t('budgetLabelShort') : t('rateLabelShort')}
+                      </Text>
+                      <Text style={styles.budgetVal}>
+                        {job.budgetLkr
+                          ? formatLkr(job.budgetLkr + job.priorityBoostLkr)
+                          : `${formatLkr(job.hourlyRateLkr)}${t('perHr')}`}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.postedTime}>
+                        {job.scheduledDateLabel} • {job.scheduledTimeLabel}
+                      </Text>
+                      <View style={styles.proInlineRow}>
+                        <Text style={styles.proSub}>{job.workerName}</Text>
+                        {job.status === 'completed' && job.workerId ? (
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              openChatForJob(job);
+                            }}
+                            style={styles.inlineChatChip}
+                            hitSlop={6}>
+                            <MessageSquare size={12} color={Colors.primary} />
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    </View>
+                  </View>
+
+                  {job.status === 'completed' && job.reviewSubmitted ? (
+                    <View style={styles.reviewedBanner}>
+                      <View style={styles.reviewedStars}>
+                        <Star size={13} color={Colors.amber} fill={Colors.amber} />
+                        <Text style={styles.reviewedScore}>
+                          {(job.reviewRating ?? 5).toFixed(1)}
+                        </Text>
+                      </View>
+                      <Text numberOfLines={1} style={styles.reviewedComment}>
+                        {job.reviewComment || t('ratedCompletedFallback')}
+                      </Text>
+                      {job.tipLkr && job.tipLkr > 0 ? (
+                        <Text style={styles.reviewedTip}>
+                          +{formatLkr(job.tipLkr)} {t('tipSuffix')}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {segment === 'active' ? (
+                    <BookingStageTracker
+                      job={job}
+                      thread={threads.find(
+                        (tr) => tr.jobId === job.id || tr.workerId === job.workerId
+                      )}
+                    />
+                  ) : null}
+
+                  {isDetailClickable ? (
+                    <View style={styles.viewDetailRow}>
+                      <Text style={styles.viewDetailText}>{t('viewFullBookingDetails')}</Text>
+                      <ChevronRight size={14} color={Colors.primaryBright} />
+                    </View>
+                  ) : null}
+
+                  <View style={styles.actionsStack}>
+                    {/* Open Gig: Decide Offers, Edit Gig & Deactivate/Reactivate */}
+                    {job.status === 'open' && job.bookingType === 'public_post' ? (
+                      <View style={styles.gigActionGroup}>
+                        <View style={styles.completedBtns}>
+                          <Pressable
+                            onPress={() => {
+                              hapticLight();
+                              setOffersGig(job);
+                            }}
+                            disabled={isPausedGig}
+                            style={[
+                              styles.primaryHalfBtn,
+                              isPausedGig && { opacity: 0.45 },
+                            ]}>
+                            <Users size={15} color={Colors.textInverse} />
+                            <Text numberOfLines={1} style={styles.primaryHalfBtnText}>
+                              {t('decideOffers')}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => {
+                              hapticLight();
+                              router.push({
+                                pathname: '/post-gig',
+                                params: { editId: job.id },
+                              });
+                            }}
+                            style={styles.outlineHalfBtn}>
+                            <Edit3 size={14} color={Colors.primary} />
+                            <Text numberOfLines={1} style={styles.outlineHalfBtnText}>
+                              {t('editGigBtn')}
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <Pressable
+                          onPress={() => handleToggleGig(job)}
+                          disabled={isToggling}
+                          style={[
+                            styles.toggleGigBtn,
+                            isPausedGig && styles.toggleGigBtnReactivate,
+                            isToggling && { opacity: 0.7 },
+                          ]}>
+                          {isToggling ? (
+                            <ActivityIndicator
+                              size="small"
+                              color={isPausedGig ? Colors.success : Colors.danger}
+                            />
+                          ) : isPausedGig ? (
+                            <PlayCircle size={15} color={Colors.success} />
+                          ) : (
+                            <PauseCircle size={15} color={Colors.danger} />
+                          )}
+                          <Text
+                            style={[
+                              styles.toggleGigText,
+                              isPausedGig && { color: Colors.success },
+                            ]}>
+                            {isToggling
+                              ? isPausedGig
+                                ? t('reactivatingGig')
+                                : t('deactivatingGig')
+                              : isPausedGig
+                                ? t('reactivateGig')
+                                : t('deactivateGig')}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+
+                    {job.workerId && job.status !== 'completed' && !isCancelled ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          openChatForJob(job);
+                        }}
+                        style={styles.primaryFullBtn}>
+                        <MessageSquare size={15} color={Colors.textInverse} />
+                        <Text style={styles.primaryFullBtnText}>{t('openChat')}</Text>
+                      </Pressable>
+                    ) : null}
+
+                    {job.status !== 'completed' && !isCancelled && !isPaid && job.bookingType === 'direct' ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          hapticLight();
+                          router.push({ pathname: '/checkout', params: { jobId: job.id } });
+                        }}
+                        style={styles.outlineFullBtn}>
+                        <CreditCard size={15} color={Colors.primaryBright} />
+                        <Text style={styles.outlineFullBtnText}>{t('proceedToCheckout')}</Text>
+                      </Pressable>
+                    ) : null}
+
+                    {job.status !== 'completed' && !isCancelled && isPaid && job.bookingType === 'direct' ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          hapticLight();
+                          setInvoiceJob(job);
+                        }}
+                        style={styles.outlineFullBtn}>
+                        <FileText size={15} color={Colors.primaryBright} />
+                        <Text style={styles.outlineFullBtnText}>{t('viewInvoice')}</Text>
+                      </Pressable>
+                    ) : null}
+
+                    {isCancelled && job.workerId ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          hapticLight();
+                          router.push({
+                            pathname: '/book-service',
+                            params: { workerId: job.workerId! },
+                          });
+                        }}
+                        style={styles.outlineFullBtn}>
+                        <RotateCcw size={15} color={Colors.primaryBright} />
+                        <Text style={styles.outlineFullBtnText}>{t('rebook')}</Text>
+                      </Pressable>
+                    ) : null}
+
+                    {job.status === 'completed' ? (
+                      <View style={styles.completedBtnsGroup}>
+                        <View style={styles.completedBtns}>
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              hapticLight();
+                              setInvoiceJob(job);
+                            }}
+                            style={styles.outlineHalfBtn}>
+                            <FileText size={14} color={Colors.primary} />
+                            <Text numberOfLines={1} style={styles.outlineHalfBtnText}>
+                              {t('viewInvoice')}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              void handleDownloadInvoice(job);
+                            }}
+                            disabled={downloadingPdfId === job.id}
+                            style={[
+                              styles.pdfHalfBtn,
+                              isPdfDone && styles.pdfHalfBtnDone,
+                              downloadingPdfId === job.id && { opacity: 0.6 },
+                            ]}>
+                            {downloadingPdfId === job.id ? (
+                              <ActivityIndicator size="small" color={Colors.primary} />
+                            ) : isPdfDone ? (
+                              <Check size={14} color={Colors.success} strokeWidth={2.5} />
+                            ) : (
+                              <Download size={14} color={Colors.primary} />
+                            )}
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.pdfHalfBtnText,
+                                isPdfDone && { color: Colors.success },
+                              ]}>
+                              {downloadingPdfId === job.id
+                                ? t('creatingPdf')
+                                : isPdfDone
+                                  ? t('doneLabel')
+                                  : t('savePdf')}
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.completedBtns}>
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              hapticLight();
+                              if (job.workerId) {
+                                router.push({
+                                  pathname: '/book-service',
+                                  params: { workerId: job.workerId },
+                                });
+                              } else {
+                                router.push({
+                                  pathname: '/post-gig',
+                                  params: { duplicateId: job.id },
+                                });
+                              }
+                            }}
+                            style={styles.outlineHalfBtn}>
+                            <RotateCcw size={14} color={Colors.primary} />
+                            <Text numberOfLines={1} style={styles.outlineHalfBtnText}>
+                              {t('rebook')}
+                            </Text>
+                          </Pressable>
+
+                          {!job.reviewSubmitted ? (
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                hapticLight();
+                                setRating(5);
+                                setComment('');
+                                setTipLkr(200);
+                                setReviewJob(job);
+                              }}
+                              style={styles.primaryHalfBtn}>
+                              <Star size={14} color={Colors.textInverse} />
+                              <Text numberOfLines={1} style={styles.primaryHalfBtnText}>
+                                {t('leaveReview')}
+                              </Text>
+                            </Pressable>
+                          ) : (
+                            <View style={styles.ratedHalfBtn}>
+                              <CheckCircle2 size={14} color={Colors.success} />
+                              <Text numberOfLines={1} style={styles.ratedHalfBtnText}>
+                                {t('ratedLabel')} ★ {job.reviewRating ?? 5}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </ScrollView>
+
+      {/* Decide Gig Offers Sheet */}
+      <BottomSheetModal
+        visible={offersGig !== null}
+        onClose={() => setOffersGig(null)}
+        sheetStyle={styles.sheetInner}>
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>{t('proOffersTitle')}</Text>
+          <Pressable onPress={() => setOffersGig(null)} style={styles.modalClose}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <Text style={styles.offerGigTitle}>{offersGig?.title}</Text>
+
+        {matchingOffers.length === 0 ? (
+          <Text style={styles.noOffersText}>{t('noRemainingOffers')}</Text>
+        ) : (
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.offersList}>
+            {matchingOffers.map(({ worker, quotedLkr, etaLabel }) => (
+              <View key={worker.id} style={styles.offerCard}>
+                <View style={styles.offerTop}>
+                  {worker.avatar_url ? (
+                    <Image
+                      source={{ uri: worker.avatar_url }}
+                      style={styles.offerAvatar}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                  ) : null}
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={styles.offerNameRow}>
+                      <Text numberOfLines={1} style={styles.offerName}>{worker.full_name}</Text>
+                      {worker.is_verified ? (
+                        <BadgeCheck size={14} color={Colors.primaryBright} />
+                      ) : null}
+                    </View>
+                    <Text numberOfLines={1} style={styles.offerMeta}>
+                      ★ {Number(worker.rating).toFixed(1)} • {etaLabel}
+                    </Text>
+                  </View>
+                  <Text style={styles.offerPrice}>{formatLkr(quotedLkr)}</Text>
+                </View>
+
+                <View style={styles.offerBtns}>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      setDeclinedOfferWorkerIds((prev) => [...prev, worker.id]);
+                    }}
+                    style={styles.offerDeclineBtn}>
+                    <Text style={styles.offerDeclineText}>{t('deny')}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={async () => {
+                      if (!offersGig) return;
+                      hapticSuccess();
+                      const thread = await acceptGigOffer(offersGig.id, worker, quotedLkr);
+                      setOffersGig(null);
+                      router.push({ pathname: '/chat/[id]', params: { id: thread.id } });
+                    }}
+                    style={styles.offerAcceptBtn}>
+                    <Text style={styles.offerAcceptText}>{t('acceptAndChat')}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+      </BottomSheetModal>
+
+      {/* Rate Modal — Shows Worker PFP & closes smoothly without page refresh */}
+      <BottomSheetModal
+        visible={reviewJob !== null}
+        onClose={handleCloseReviewModal}
+        avoidKeyboard
+        sheetStyle={styles.sheetInner}>
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>{t('leaveReview')}</Text>
+          <Pressable onPress={handleCloseReviewModal} style={styles.modalClose}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        {reviewJob ? (
+          <View style={styles.reviewWorkerBlock}>
+            <View style={styles.reviewAvatarWrap}>
+              <Text style={styles.reviewAvatarInitials}>
+                {reviewJob.workerName
+                  .split(' ')
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </Text>
+              {reviewJob.workerAvatar ? (
+                <Image
+                  source={{ uri: reviewJob.workerAvatar }}
+                  style={styles.reviewAvatarImg}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                />
+              ) : null}
+            </View>
+            <View style={styles.reviewNameRow}>
+              <Text style={styles.reviewWorkerName}>{reviewJob.workerName}</Text>
+              <BadgeCheck size={16} color={Colors.primaryBright} />
+            </View>
+            <Text style={styles.reviewWorkerRole}>{reviewJob.workerRole}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.starsRow}>
+          {[1, 2, 3, 4, 5].map((star) => (
+            <Pressable
+              key={star}
+              onPress={() => {
+                hapticSelect();
+                setRating(star);
+              }}
+              hitSlop={6}>
+              <Star
+                size={30}
+                color={Colors.amber}
+                fill={star <= rating ? Colors.amber : 'none'}
+              />
+            </Pressable>
+          ))}
+        </View>
+
+        <Input
+          label={t('writeReviewLabel')}
+          placeholder={t('rateWritePlaceholder')}
+          value={comment}
+          onChangeText={setComment}
+          multiline
+          numberOfLines={3}
+        />
+
+        <Text style={styles.tipLabel}>{t('addTipOptional')}</Text>
+        <View style={styles.tipRow}>
+          {TIP_OPTIONS.map((amt) => {
+            const active = tipLkr === amt;
+            return (
+              <Pressable
+                key={amt}
+                onPress={() => {
+                  hapticSelect();
+                  setTipLkr(amt);
+                }}
+                style={[styles.tipChip, active && styles.tipChipActive]}>
+                <Text style={[styles.tipChipText, active && styles.tipChipTextActive]}>
+                  {amt === 0 ? t('noTip') : formatLkr(amt)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Button label={t('confirm')} onPress={handleSaveReview} />
+      </BottomSheetModal>
+
+      {/* Invoice Modal */}
+      <BottomSheetModal
+        visible={invoiceJob !== null}
+        onClose={() => {
+          setPdfError(null);
+          setInvoiceJob(null);
+        }}
+        sheetStyle={styles.sheetInner}>
+        <View style={styles.modalHeader}>
+          <Text style={styles.modalTitle}>{t('invoiceSummary')}</Text>
+          <Pressable
+            onPress={() => {
+              setPdfError(null);
+              setInvoiceJob(null);
+            }}
+            style={styles.modalClose}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        {invoiceJob ? (
+          (() => {
+            const baseLabor = invoiceJob.hourlyRateLkr * invoiceJob.estimatedHours;
+            const subtotal =
+              baseLabor + invoiceJob.upfrontMaterialLkr + invoiceJob.priorityBoostLkr;
+            const tax = Math.round(subtotal * 0.05);
+            const tip = invoiceJob.tipLkr ?? 0;
+            const grandTotal = subtotal + tax + tip;
+            const settled =
+              invoiceJob.paymentStatus === 'paid' || invoiceJob.paymentStatus === 'cash_deposited';
+            const modalPdfDone = Boolean(downloadedPdfIds[invoiceJob.id]);
+            return (
+              <>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  style={styles.invoiceScroll}
+                  contentContainerStyle={styles.invoiceScrollContent}>
+                  <View style={styles.invoiceBox}>
+                    <View style={styles.invRow}>
+                      <Text style={styles.invKey}>{t('invoiceIdLabel')}</Text>
+                      <Text style={styles.invVal}>INV-{invoiceJob.id.slice(-6).toUpperCase()}</Text>
+                    </View>
+                    <View style={styles.invRow}>
+                      <Text style={styles.invKey}>{t('servicedByLabel')}</Text>
+                      <Text style={styles.invValWrap}>{invoiceJob.workerName}</Text>
+                    </View>
+                    <View style={styles.invRow}>
+                      <Text style={styles.invKey}>{t('jobLabel')}</Text>
+                      <Text style={styles.invValWrap}>{invoiceJob.title}</Text>
+                    </View>
+                    {invoiceJob.address ? (
+                      <View style={styles.invRow}>
+                        <Text style={styles.invKey}>{t('locationLabel')}</Text>
+                        <Text style={styles.invValWrap}>{invoiceJob.address}</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.invDivider} />
+                    <View style={styles.invRow}>
+                      <Text style={styles.invKey}>
+                        {t('baseRateLabel')} ({invoiceJob.estimatedHours} {t('hrsUnit')})
+                      </Text>
+                      <Text style={styles.invVal}>{formatLkr(baseLabor)}</Text>
+                    </View>
+                    {invoiceJob.upfrontMaterialLkr > 0 ? (
+                      <View style={styles.invRow}>
+                        <Text style={styles.invKey}>{t('approvedMaterialsLabel')}</Text>
+                        <Text style={styles.invVal}>{formatLkr(invoiceJob.upfrontMaterialLkr)}</Text>
+                      </View>
+                    ) : null}
+                    {invoiceJob.priorityBoostLkr > 0 ? (
+                      <View style={styles.invRow}>
+                        <Text style={styles.invKey}>{t('priorityBoostLabel')}</Text>
+                        <Text style={styles.invVal}>{formatLkr(invoiceJob.priorityBoostLkr)}</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.invRow}>
+                      <Text style={styles.invKey}>{t('taxLevy5Label')}</Text>
+                      <Text style={styles.invVal}>{formatLkr(tax)}</Text>
+                    </View>
+                    {tip > 0 ? (
+                      <View style={styles.invRow}>
+                        <Text style={styles.invKey}>{t('tipLabel')}</Text>
+                        <Text style={styles.invVal}>{formatLkr(tip)}</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.invDivider} />
+                    <View style={styles.invRow}>
+                      <Text style={styles.invTotalKey}>
+                        {settled ? t('totalSettledLabel') : t('totalEstimateLabel')}
+                      </Text>
+                      <Text style={styles.invTotalVal}>{formatLkr(grandTotal)}</Text>
+                    </View>
+                  </View>
+                </ScrollView>
+
+                {pdfError ? <Text style={styles.pdfErrorText}>{pdfError}</Text> : null}
+
+                <View style={styles.completedBtns}>
+                  <Pressable
+                    onPress={() => void handleDownloadInvoice(invoiceJob)}
+                    disabled={downloadingPdfId === invoiceJob.id}
+                    style={[
+                      styles.downloadPdfModalBtn,
+                      modalPdfDone && styles.downloadPdfModalBtnDone,
+                      downloadingPdfId === invoiceJob.id && { opacity: 0.65 },
+                    ]}>
+                    {downloadingPdfId === invoiceJob.id ? (
+                      <ActivityIndicator size="small" color={Colors.primary} />
+                    ) : modalPdfDone ? (
+                      <Check size={16} color={Colors.success} strokeWidth={2.5} />
+                    ) : (
+                      <Download size={16} color={Colors.primary} />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.downloadPdfModalText,
+                        modalPdfDone && { color: Colors.success },
+                      ]}>
+                      {downloadingPdfId === invoiceJob.id
+                        ? t('creatingPdfFull')
+                        : modalPdfDone
+                          ? t('doneLabel')
+                          : t('downloadPdfBtn')}
+                    </Text>
+                  </Pressable>
+                  <Button
+                    label={t('close')}
+                    fullWidth={false}
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      setPdfError(null);
+                      setInvoiceJob(null);
+                    }}
+                  />
+                </View>
+              </>
+            );
+          })()
+        ) : null}
+      </BottomSheetModal>
     </View>
   );
 }
@@ -149,28 +992,97 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.md,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+    marginBottom: Spacing.lg,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 30,
+    fontSize: 28,
     color: Colors.textPrimary,
     letterSpacing: -0.7,
   },
   subheading: {
     fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.body,
+    fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
-    lineHeight: 22,
-    marginTop: 4,
-    marginBottom: Spacing.xl,
+    marginTop: 2,
   },
-  bannerWrap: {
+  plusBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentWrap: {
+    marginBottom: Spacing.md,
+  },
+  sectionSummaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     marginBottom: Spacing.lg,
   },
-  loaderWrap: {
-    paddingVertical: Spacing.xxxl,
+  sectionSummaryText: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  cancelledTogglePill: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    backgroundColor: Colors.dangerBg,
+  },
+  cancelledTogglePillActive: {
+    backgroundColor: Colors.danger,
+    borderColor: Colors.danger,
+  },
+  cancelledToggleText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11.5,
+    color: Colors.danger,
+  },
+  cancelledToggleTextActive: {
+    color: Colors.textInverse,
+  },
+  gigFeedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    borderRadius: Radii.input,
+    backgroundColor: Colors.successBg,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    marginBottom: Spacing.md,
+  },
+  gigFeedbackText: {
+    flex: 1,
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.success,
   },
   emptyCard: {
     alignItems: 'center',
@@ -180,9 +1092,9 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: Radii.card,
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.lg,
@@ -206,7 +1118,20 @@ const styles = StyleSheet.create({
   list: {
     gap: Spacing.md,
   },
-  jobHeader: {
+  jobCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+    shadowColor: '#0B1324',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  jobTopLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -214,56 +1139,565 @@ const styles = StyleSheet.create({
   },
   jobTitle: {
     flex: 1,
-    fontFamily: Typography.fonts.headingSemiBold,
+    fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  statusPill: {
-    paddingHorizontal: Spacing.md,
+  statusBadge: {
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
-  statusText: {
+  statusBadgeText: {
     fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 11,
-    color: Colors.textPrimary,
-    textTransform: 'capitalize',
+    fontSize: 10.5,
+    letterSpacing: 0.5,
   },
   jobDesc: {
     fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
+    fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
-    marginTop: Spacing.xs,
+    lineHeight: 19,
   },
-  jobFooter: {
+  cancelNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: Colors.dangerBg,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+  },
+  cancelNoteText: {
+    flex: 1,
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 12,
+    color: Colors.danger,
+    lineHeight: 17,
+  },
+  metaChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  metaChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: Spacing.md,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    gap: Spacing.md,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    maxWidth: '100%',
   },
-  jobRate: {
+  metaChipText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 11.5,
+    color: Colors.textSecondary,
+    flexShrink: 1,
+  },
+  budgetRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.surfaceMuted,
+  },
+  budgetLabel: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  budgetVal: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.callout,
+    fontSize: 16,
     color: Colors.textPrimary,
   },
-  addressChip: {
+  postedTime: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  proInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  proSub: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primaryBright,
+  },
+  inlineChatChip: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radii.input,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  reviewedStars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  reviewedScore: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.textPrimary,
+  },
+  reviewedComment: {
     flex: 1,
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  reviewedTip: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11.5,
+    color: Colors.success,
+  },
+  viewDetailRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    gap: 3,
+    paddingTop: 2,
+  },
+  viewDetailText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primaryBright,
+  },
+  actionsStack: {
+    gap: Spacing.sm,
+    marginTop: 4,
+  },
+  primaryFullBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 44,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primaryBright,
+  },
+  primaryFullBtnText: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textInverse,
+  },
+  outlineFullBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  outlineFullBtnText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
+  },
+  completedBtnsGroup: {
+    gap: Spacing.sm,
+  },
+  completedBtns: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  gigActionGroup: {
+    gap: Spacing.sm,
+  },
+  toggleGigBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    backgroundColor: Colors.dangerBg,
+  },
+  toggleGigBtnReactivate: {
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+  toggleGigText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.danger,
+  },
+  outlineHalfBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  outlineHalfBtnText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
+  },
+  primaryHalfBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.primaryBright,
+  },
+  primaryHalfBtnText: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textInverse,
+  },
+  ratedHalfBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+  ratedHalfBtnText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.success,
+  },
+  pdfHalfBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.background,
+  },
+  pdfHalfBtnDone: {
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+  pdfHalfBtnText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
+  },
+  sheetInner: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xl,
+    gap: Spacing.md,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  modalClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offerGigTitle: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+  },
+  noOffersText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    paddingVertical: Spacing.xl,
+  },
+  offersList: {
+    gap: Spacing.md,
+  },
+  offerCard: {
+    padding: Spacing.md,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    gap: Spacing.md,
+  },
+  offerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  offerAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surfaceTint,
+  },
+  offerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
   },
-  jobAddress: {
+  offerName: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  offerMeta: {
     fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
+    fontSize: 12,
     color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  offerPrice: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.primaryBright,
+  },
+  offerBtns: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  offerDeclineBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offerDeclineText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textPrimary,
+  },
+  offerAcceptBtn: {
+    flex: 1.4,
+    height: 40,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offerAcceptText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textInverse,
+  },
+  reviewWorkerBlock: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  reviewAvatarWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 2,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginBottom: 4,
+  },
+  reviewAvatarInitials: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 20,
+    color: Colors.primary,
+  },
+  reviewAvatarImg: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  reviewNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  reviewWorkerName: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+  },
+  reviewWorkerRole: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  tipLabel: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  tipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  tipChip: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  tipChipActive: {
+    backgroundColor: Colors.primaryBright,
+    borderColor: Colors.primaryBright,
+  },
+  tipChipText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textPrimary,
+  },
+  tipChipTextActive: {
+    color: Colors.textInverse,
+  },
+  invoiceScroll: {
+    maxHeight: 340,
+  },
+  invoiceScrollContent: {
+    paddingBottom: Spacing.xs,
+  },
+  invoiceBox: {
+    padding: Spacing.lg,
+    borderRadius: Radii.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    gap: Spacing.sm,
+  },
+  invRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  invKey: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    flexShrink: 0,
+  },
+  invVal: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+    textAlign: 'right',
     flexShrink: 1,
+  },
+  invValWrap: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right',
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  invDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: 4,
+  },
+  invTotalKey: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+  },
+  invTotalVal: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 18,
+    color: Colors.primary,
+  },
+  pdfErrorText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: Typography.sizes.caption,
+    color: Colors.danger,
+    textAlign: 'center',
+  },
+  downloadPdfModalBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 52,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  downloadPdfModalBtnDone: {
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+  downloadPdfModalText: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
   },
 });

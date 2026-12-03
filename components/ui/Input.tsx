@@ -23,9 +23,36 @@ interface InputProps extends TextInputProps {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
+function resolveTextContentType(
+  props: TextInputProps,
+  isPassword: boolean
+): TextInputProps['textContentType'] {
+  if (props.textContentType) return props.textContentType;
+  if (isPassword) {
+    return props.autoComplete === 'new-password' ? 'newPassword' : 'password';
+  }
+  switch (props.autoComplete) {
+    case 'email':
+      return 'emailAddress';
+    case 'name':
+      return 'name';
+    case 'tel':
+      return 'telephoneNumber';
+    case 'street-address':
+      return 'fullStreetAddress';
+    case 'username':
+      return 'username';
+    default:
+      return undefined;
+  }
+}
+
 /**
- * Minimal Obsidian text input with translucent selection highlight, crisp cursor,
- * automatic keyboard scroll-into-view, and password visibility toggle.
+ * Global Baas Input:
+ * - Static crisp label placed ABOVE the input box (never floating inside or hiding on focus)
+ * - Rounded 14px corners with #CBD5E1 input border
+ * - Realistic example placeholder text always shown inside when empty
+ * - Red (#DC2626) border + #FEF2F2 surface tint + inline error box when invalid
  */
 export const Input = React.forwardRef<TextInput, InputProps>(function Input(
   {
@@ -40,6 +67,11 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
     multiline,
     onFocus,
     onBlur,
+    value,
+    defaultValue,
+    placeholder,
+    autoComplete,
+    textContentType,
     ...rest
   },
   ref
@@ -62,10 +94,14 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
   );
 
   const hasError = Boolean(error);
+  const resolvedTextContentType = resolveTextContentType(
+    { autoComplete, textContentType },
+    isPassword
+  );
 
   return (
     <View style={[styles.wrapper, containerStyle]}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {label ? <Text style={styles.staticLabel}>{label}</Text> : null}
 
       <View
         style={[
@@ -79,11 +115,18 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
         <TextInput
           ref={setRefs}
           {...rest}
+          value={value}
+          defaultValue={defaultValue}
           multiline={multiline}
+          autoComplete={autoComplete}
+          textContentType={resolvedTextContentType}
+          importantForAutofill="yes"
+          autoCorrect={rest.autoCorrect ?? false}
           secureTextEntry={isPassword && !passwordVisible}
-          placeholderTextColor={Colors.textTertiary}
-          cursorColor={Colors.textPrimary}
-          selectionColor="rgba(17, 24, 39, 0.22)"
+          placeholder={placeholder}
+          placeholderTextColor={Colors.textMuted}
+          cursorColor={Colors.primaryBright}
+          selectionColor="rgba(37, 99, 235, 0.22)"
           onFocus={(e) => {
             setFocused(true);
             keyboardScroll?.scrollToInput(inputRef.current);
@@ -93,11 +136,7 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[
-            styles.input,
-            multiline && styles.multilineInput,
-            style,
-          ]}
+          style={[styles.input, multiline && styles.multilineInput, style]}
         />
 
         {isPassword ? (
@@ -119,7 +158,9 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
       </View>
 
       {hasError ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
       ) : helperText ? (
         <Text style={styles.helperText}>{helperText}</Text>
       ) : null}
@@ -131,25 +172,25 @@ const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
   },
-  label: {
+  staticLabel: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
-    marginBottom: Spacing.sm,
+    marginBottom: 7,
     marginLeft: 2,
   },
   fieldContainer: {
     minHeight: 52,
     borderRadius: Radii.input,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    borderWidth: 1.25,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.surface,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
   },
   multilineContainer: {
-    minHeight: 96,
+    minHeight: 118,
     alignItems: 'flex-start',
     paddingVertical: Spacing.md,
   },
@@ -158,8 +199,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   fieldError: {
-    borderColor: Colors.borderError,
-    backgroundColor: Colors.errorBg,
+    borderColor: Colors.danger,
+    backgroundColor: Colors.dangerBg,
   },
   leftAdornment: {
     marginRight: Spacing.md,
@@ -177,17 +218,25 @@ const styles = StyleSheet.create({
   multilineInput: {
     paddingVertical: 2,
     textAlignVertical: 'top',
+    minHeight: 92,
   },
   eyeButton: {
     paddingLeft: Spacing.sm,
     paddingVertical: 4,
   },
+  errorBox: {
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: Colors.dangerBg,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+  },
   errorText: {
     fontFamily: Typography.fonts.bodyMedium,
     fontSize: Typography.sizes.caption,
-    color: Colors.error,
-    marginTop: 6,
-    marginLeft: 2,
+    color: Colors.danger,
   },
   helperText: {
     fontFamily: Typography.fonts.bodyRegular,

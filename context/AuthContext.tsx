@@ -1,6 +1,15 @@
-import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { Platform } from 'react-native';
 import { useAuth as useClerkAuth, useClerk, useUser } from '@clerk/expo';
+import { isLikelyNetworkError, useNetworkStatus } from '@/components/ui/NetworkStatus';
+import { useLanguage } from '@/context/LanguageContext';
 
 export type BaasRole = 'customer' | 'worker';
 
@@ -109,10 +118,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { isLoaded: isAuthLoaded, isSignedIn: rawSignedIn, getToken } = useClerkAuth();
   const { isLoaded: isUserLoaded, user } = useUser();
   const { signOut: clerkSignOut } = useClerk();
+  const { isOffline, markOfflineSuspected } = useNetworkStatus();
+  const { t } = useLanguage();
 
   const isSignedIn = Boolean(rawSignedIn);
-  const isLoaded = isAuthLoaded && (!isSignedIn || isUserLoaded);
-  const isLoading = !isLoaded;
+  const [hasBootSettled, setHasBootSettled] = useState(false);
+
+  const readyForBoot = isAuthLoaded && (!isSignedIn || (isUserLoaded && Boolean(user)));
+
+  useEffect(() => {
+    if (readyForBoot && !hasBootSettled) {
+      setHasBootSettled(true);
+    }
+  }, [hasBootSettled, readyForBoot]);
+
+  // Safety fallback so initial boot never hangs indefinitely if Clerk reports loaded without a user object.
+  useEffect(() => {
+    if (hasBootSettled || !isAuthLoaded || !isUserLoaded) return;
+    const timer = setTimeout(() => {
+      setHasBootSettled(true);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [hasBootSettled, isAuthLoaded, isUserLoaded]);
+
+  const isLoaded = hasBootSettled;
+  const isLoading = !hasBootSettled;
+  const isProfileLoading = isSignedIn && (!isUserLoaded || !user);
+
+  const normalizeAuthError = useCallback(
+    (err: unknown, fallbackMessage: string): Error => {
+      if (isOffline || isLikelyNetworkError(err)) {
+        markOfflineSuspected();
+        return new Error(t('noInternetError'));
+      }
+      if (err instanceof Error) return err;
+      return new Error(fallbackMessage);
+    },
+    [isOffline, markOfflineSuspected, t]
+  );
 
   const profile = useMemo(() => {
     if (!isSignedIn || !user) return null;
@@ -121,85 +164,101 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
-    await user.reload();
-  }, [user]);
+    try {
+      await user.reload();
+    } catch (err) {
+      throw normalizeAuthError(err, t('authRefreshProfileError'));
+    }
+  }, [normalizeAuthError, t, user]);
 
   const setRole = useCallback(
     async (role: BaasRole) => {
       if (!user) {
-        throw new Error('No active user session found.');
+        throw new Error(t('authNoSession'));
       }
-      await user.updateMetadata({
-        unsafeMetadata: {
-          role,
-        },
-      });
-      await user.reload();
+      try {
+        await user.updateMetadata({
+          unsafeMetadata: {
+            role,
+          },
+        });
+        await user.reload();
+      } catch (err) {
+        throw normalizeAuthError(err, t('authSaveRoleError'));
+      }
     },
-    [user]
+    [normalizeAuthError, t, user]
   );
 
   const saveOnboardingProfile = useCallback(
     async ({ fullName, phone, homeAddress, avatarUri, role }: SaveOnboardingProfileInput) => {
       if (!user) {
-        throw new Error('Your session expired. Please sign in again.');
+        throw new Error(t('authSessionExpired'));
       }
 
       const cleanName = fullName.trim();
       const cleanPhone = phone.trim();
       const cleanAddress = homeAddress.trim();
 
-      if (avatarUri && avatarUri !== user.imageUrl) {
-        if (Platform.OS === 'web') {
-          const response = await fetch(avatarUri);
-          const blob = await response.blob();
-          await user.setProfileImage({ file: blob });
-        } else {
-          const extMatch = avatarUri.split('.').pop()?.toLowerCase();
-          const ext = extMatch === 'png' || extMatch === 'webp' ? extMatch : 'jpg';
-          const mimeType =
-            ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-          await user.setProfileImage({
-            file: {
-              uri: avatarUri,
-              type: mimeType,
-              name: `avatar.${ext}`,
-            } as unknown as File,
-          });
-        }
-      }
-
-      await user.updateMetadata({
-        unsafeMetadata: {
-          fullName: cleanName,
-          phone: cleanPhone,
-          homeAddress: cleanAddress,
-          onboardingCompleted: true,
-          ...(role ? { role } : {}),
-        },
-      });
-
-      const nameParts = cleanName.split(/\s+/).filter(Boolean);
-      const firstName = nameParts[0] ?? cleanName;
-      const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
-
       try {
-        await user.update({
-          firstName,
-          ...(lastName ? { lastName } : {}),
-        });
-      } catch {
-        // Clerk instance may disable first_name/last_name attributes; unsafeMetadata persists fullName.
-      }
+        if (avatarUri && avatarUri !== user.imageUrl) {
+          if (Platform.OS === 'web') {
+            const response = await fetch(avatarUri);
+            const blob = await response.blob();
+            await user.setProfileImage({ file: blob });
+          } else {
+            const extMatch = avatarUri.split('.').pop()?.toLowerCase();
+            const ext = extMatch === 'png' || extMatch === 'webp' ? extMatch : 'jpg';
+            const mimeType =
+              ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+            await user.setProfileImage({
+              file: {
+                uri: avatarUri,
+                type: mimeType,
+                name: `avatar.${ext}`,
+              } as unknown as File,
+            });
+          }
+        }
 
-      await user.reload();
+        await user.updateMetadata({
+          unsafeMetadata: {
+            fullName: cleanName,
+            phone: cleanPhone,
+            homeAddress: cleanAddress,
+            onboardingCompleted: true,
+            ...(role ? { role } : {}),
+          },
+        });
+
+        const nameParts = cleanName.split(/\s+/).filter(Boolean);
+        const firstName = nameParts[0] ?? cleanName;
+        const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
+
+        try {
+          await user.update({
+            firstName,
+            ...(lastName ? { lastName } : {}),
+          });
+        } catch {
+          // Clerk instance may disable first_name/last_name attributes; unsafeMetadata persists fullName.
+        }
+
+        await user.reload();
+      } catch (err) {
+        throw normalizeAuthError(err, t('authSaveProfileError'));
+      }
     },
-    [user]
+    [normalizeAuthError, t, user]
   );
 
   const signOut = useCallback(async () => {
-    await clerkSignOut();
-  }, [clerkSignOut]);
+    try {
+      await clerkSignOut();
+    } catch (err) {
+      throw normalizeAuthError(err, t('authSignOutError'));
+    }
+  }, [clerkSignOut, normalizeAuthError, t]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -208,7 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoaded,
       isSignedIn,
       isLoading,
-      isProfileLoading: isSignedIn && !isUserLoaded,
+      isProfileLoading,
       getToken,
       refreshProfile,
       setRole,
@@ -219,8 +278,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       getToken,
       isLoaded,
       isLoading,
+      isProfileLoading,
       isSignedIn,
-      isUserLoaded,
       profile,
       refreshProfile,
       saveOnboardingProfile,

@@ -1,597 +1,695 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import Animated, {
-  FadeIn,
-  SlideInDown,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
-import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
-  ArrowUpRight,
-  BadgeCheck,
+  ArrowRight,
   Bell,
   Briefcase,
   ChevronDown,
   Droplets,
-  Hammer,
-  HardHat,
-  LayoutGrid,
   MapPin,
-  Paintbrush,
+  PaintBucket,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Star,
-  Trees,
+  Ticket,
   Wind,
-  X,
   Zap,
 } from 'lucide-react-native';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
+import { LocationSheet } from '@/components/home/LocationSheet';
+import { NotificationsSheet } from '@/components/home/NotificationsSheet';
+import { BookingStageTracker } from '@/components/marketplace/BookingStageTracker';
+import { CategorySvgIcon } from '@/components/marketplace/CategorySvgIcon';
+import { WorkerCard } from '@/components/marketplace/WorkerCard';
+import { HomeSkeleton } from '@/components/ui/Skeleton';
 import { StatusBanner } from '@/components/ui/StatusBanner';
+import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
-import { supabase } from '@/lib/supabase';
-import type { ServiceCategory, Worker } from '@/types/database';
+import { useLanguage } from '@/context/LanguageContext';
+import { hapticLight, hapticSelect } from '@/utils/haptics';
 import { formatLkr } from '@/utils/validation';
 
-const CATEGORY_ICON_MAP: Record<string, typeof Zap> = {
-  electrician: Zap,
-  plumber: Droplets,
-  carpenter: Hammer,
-  painter: Paintbrush,
-  gardener: Trees,
-  contractor: HardHat,
-  'ac-technician': Wind,
-};
+const PROMO_ITEMS = [
+  {
+    id: 'promo-1',
+    badgeKey: 'promoHome1Badge' as const,
+    titleKey: 'promoHome1Title' as const,
+    code: 'CLEAN30',
+    category: 'plumber',
+    image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?w=700',
+  },
+  {
+    id: 'promo-2',
+    badgeKey: 'promoHome2Badge' as const,
+    titleKey: 'promoHome2Title' as const,
+    code: 'COOL500',
+    category: 'ac-technician',
+    image: 'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?w=700',
+  },
+  {
+    id: 'promo-3',
+    badgeKey: 'promoHome3Badge' as const,
+    titleKey: 'promoHome3Title' as const,
+    code: 'SAFEPRO',
+    category: 'electrician',
+    image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=700',
+  },
+];
 
-type SortOption = 'rating' | 'distance' | 'rate';
+const QUICK_TASKS = [
+  {
+    id: 'task-leak',
+    titleKey: 'popularPlumbing' as const,
+    category: 'plumber',
+    fromLkr: 1800,
+    Icon: Droplets,
+    tint: '#EFF6FF',
+    color: '#2563EB',
+  },
+  {
+    id: 'task-wiring',
+    titleKey: 'popularElectrical' as const,
+    category: 'electrician',
+    fromLkr: 2000,
+    Icon: Zap,
+    tint: '#FFFBEB',
+    color: '#D97706',
+  },
+  {
+    id: 'task-ac',
+    titleKey: 'popularAc' as const,
+    category: 'ac-technician',
+    fromLkr: 2500,
+    Icon: Wind,
+    tint: '#F0FDFA',
+    color: '#0F766E',
+  },
+  {
+    id: 'task-paint',
+    titleKey: 'popularPainter' as const,
+    category: 'painter',
+    fromLkr: 2200,
+    Icon: PaintBucket,
+    tint: '#F5F3FF',
+    color: '#6D28D9',
+  },
+] as const;
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-function getInitials(name: string | null | undefined): string {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
-interface WorkerCardProps {
-  worker: Worker;
-  onBookPress: (worker: Worker) => void;
-}
-
-const WorkerCard = memo(function WorkerCard({ worker, onBookPress }: WorkerCardProps) {
-  const btnScale = useSharedValue(1);
-  const [imgFailed, setImgFailed] = useState(false);
-
-  const btnAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: btnScale.value }],
-  }));
-
-  const showPhoto = Boolean(worker.avatar_url) && !imgFailed;
-  const initials = getInitials(worker.full_name) || 'BP';
-  const categoryLabel = (worker.category?.name ?? 'Specialist').toUpperCase();
-
-  return (
-    <Pressable onPress={() => onBookPress(worker)} style={styles.workerCard}>
-      <View style={styles.workerTopRow}>
-        <View style={styles.workerPortraitWrap}>
-          {showPhoto && worker.avatar_url ? (
-            <Image
-              source={{ uri: worker.avatar_url }}
-              style={styles.workerPortraitImg}
-              resizeMode="cover"
-              onError={() => setImgFailed(true)}
-            />
-          ) : (
-            <Text style={styles.workerInitials}>{initials}</Text>
-          )}
-        </View>
-
-        <View style={styles.workerInfoCol}>
-          <View style={styles.workerTagRow}>
-            <View style={styles.categoryBadge}>
-              <Text numberOfLines={1} style={styles.categoryBadgeText}>
-                {categoryLabel}
-              </Text>
-            </View>
-
-            <View style={styles.ratingPill}>
-              <Star size={12} color={Colors.warning} fill={Colors.warning} />
-              <Text style={styles.ratingText}>{Number(worker.rating).toFixed(1)}</Text>
-            </View>
-          </View>
-
-          <View style={styles.workerNameRow}>
-            <Text numberOfLines={1} style={styles.workerName}>
-              {worker.full_name}
-            </Text>
-            {worker.is_verified ? (
-              <BadgeCheck size={16} color={Colors.success} strokeWidth={2.2} />
-            ) : null}
-          </View>
-
-          <View style={styles.workerMetricsRow}>
-            <View style={styles.metricItem}>
-              <MapPin size={13} color={Colors.textSecondary} strokeWidth={2} />
-              <Text style={styles.metricText}>
-                {Number(worker.distance_km).toFixed(1)} km
-              </Text>
-            </View>
-            <View style={styles.metricDot} />
-            <View style={styles.metricItem}>
-              <Briefcase size={13} color={Colors.textSecondary} strokeWidth={2} />
-              <Text style={styles.metricText}>{worker.completed_jobs} jobs</Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.workerDivider} />
-
-      <View style={styles.workerFooter}>
-        <View>
-          <Text style={styles.rateEyebrow}>RATE</Text>
-          <Text style={styles.rateValue}>
-            {formatLkr(Number(worker.hourly_rate_lkr))}/hr
-          </Text>
-        </View>
-
-        <AnimatedPressable
-          onPress={() => {
-            if (Platform.OS !== 'web') {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            }
-            onBookPress(worker);
-          }}
-          onPressIn={() => {
-            btnScale.value = withTiming(0.95, { duration: 90 });
-          }}
-          onPressOut={() => {
-            btnScale.value = withTiming(1, { duration: 110 });
-          }}
-          style={[styles.bookNowBtn, btnAnimatedStyle]}>
-          <Text style={styles.bookNowText}>Book Now</Text>
-        </AnimatedPressable>
-      </View>
-    </Pressable>
-  );
-});
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
+  const { language, t } = useLanguage();
+  const searchBarScale = useSharedValue(1);
+  const searchBarAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: searchBarScale.value }],
+  }));
+  const {
+    categories,
+    workers,
+    marketplaceLoading,
+    marketplaceError,
+    refreshMarketplace,
+    activeAddress,
+    unreadNotificationCount,
+    recentWorkers,
+    jobs,
+    threads,
+  } = useAppState();
 
-  const [categories, setCategories] = useState<ServiceCategory[]>([]);
-  const [workers, setWorkers] = useState<Worker[]>([]);
-  const [selectedSlug, setSelectedSlug] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchModalOpen, setSearchModalOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<SortOption>('rating');
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
-  const loadMarketplace = useCallback(async () => {
-    setError(null);
-    try {
-      const [catRes, workerRes] = await Promise.all([
-        supabase
-          .from('service_categories')
-          .select('*')
-          .eq('is_active', true)
-          .order('sort_order', { ascending: true }),
-        supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
-          .eq('is_available', true)
-          .order('rating', { ascending: false }),
-      ]);
+  const openWorkerProfile = (workerId: string) => {
+    router.push({ pathname: '/worker/[id]', params: { id: workerId } });
+  };
 
-      if (catRes.error) throw catRes.error;
-      if (workerRes.error) throw workerRes.error;
-
-      setCategories((catRes.data as ServiceCategory[]) ?? []);
-      setWorkers((workerRes.data as Worker[]) ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load professionals.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadMarketplace();
-  }, [loadMarketplace]);
-
-  const filteredWorkers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = workers.filter((w) => {
-      const matchesCat = selectedSlug === 'all' || w.category?.slug === selectedSlug;
-      if (!matchesCat) return false;
-      if (verifiedOnly && !w.is_verified) return false;
-      if (!q) return true;
-      return (
-        w.full_name.toLowerCase().includes(q) ||
-        w.location_area.toLowerCase().includes(q) ||
-        (w.category?.name ?? '').toLowerCase().includes(q) ||
-        w.bio.toLowerCase().includes(q)
-      );
-    });
-
-    return [...list].sort((a, b) => {
-      if (sortBy === 'distance') {
-        return Number(a.distance_km) - Number(b.distance_km);
-      }
-      if (sortBy === 'rate') {
-        return Number(a.hourly_rate_lkr) - Number(b.hourly_rate_lkr);
-      }
-      return Number(b.rating) - Number(a.rating);
-    });
-  }, [searchQuery, selectedSlug, sortBy, verifiedOnly, workers]);
-
-  const handleOpenBookService = useCallback(
-    (worker: Worker) => {
-      setSearchModalOpen(false);
-      router.push({
-        pathname: '/book-service',
-        params: { workerId: worker.id },
-      });
-    },
-    [router]
+  const activeTrackingJob = useMemo(
+    () =>
+      jobs.find(
+        (j) =>
+          j.bookingType === 'direct' &&
+          (j.status === 'in_progress' || j.status === 'accepted' || j.status === 'pending_approval')
+      ) ?? null,
+    [jobs]
   );
+
+  const activeTrackingThread = useMemo(() => {
+    if (!activeTrackingJob) return undefined;
+    return threads.find(
+      (tr) => tr.jobId === activeTrackingJob.id || tr.workerId === activeTrackingJob.workerId
+    );
+  }, [activeTrackingJob, threads]);
+
+  const homeCategoryTiles = useMemo(() => {
+    const findBySlug = (slug: string) => categories.find((c) => c.slug === slug);
+    const ordered = [
+      findBySlug('electrician'),
+      findBySlug('plumber'),
+      findBySlug('carpenter') ??
+        findBySlug('ac-technician') ??
+        categories.find((c) => c.slug !== 'electrician' && c.slug !== 'plumber'),
+    ].filter((c): c is NonNullable<typeof c> => Boolean(c));
+    return ordered.slice(0, 3);
+  }, [categories]);
+
+  const handleRefresh = async () => {
+    hapticLight();
+    setRefreshing(true);
+    await refreshMarketplace();
+    setRefreshing(false);
+  };
+
+  const openBrowse = (params?: {
+    category?: string;
+    preset?: string;
+    focusSearch?: string;
+    openFilters?: string;
+  }) => {
+    hapticSelect();
+    router.navigate({
+      pathname: '/(tabs)/explore',
+      params: {
+        ...(params ?? {}),
+        ts: String(Date.now()),
+      },
+    });
+  };
+
+  const workerCountBySlug = useMemo(() => {
+    const map = new Map<string, number>();
+    workers.forEach((w) => {
+      const slug = w.category?.slug;
+      if (slug) map.set(slug, (map.get(slug) ?? 0) + 1);
+    });
+    return map;
+  }, [workers]);
+
+  // Strictly 3 top-rated pros on Home
+  const topRatedWorkers = useMemo(() => workers.slice(0, 3), [workers]);
+
+  const userInitial = (profile?.fullName?.trim()?.[0] ?? 'B').toUpperCase();
 
   return (
     <View style={[styles.safeArea, { paddingTop: insets.top }]}>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 110 },
+          { paddingBottom: insets.bottom + 108 },
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void loadMarketplace();
-            }}
-            tintColor={Colors.accent}
+            onRefresh={() => void handleRefresh()}
+            tintColor={Colors.primaryBright}
           />
         }>
-        {/* Clean Header: Location Left + Notification Bell Right (no profile pic on Home) */}
+        {/* 1. Location Header + Bell & Profile Avatar */}
         <View style={styles.topRow}>
           <Pressable
-            onPress={() => router.push('/(auth)/about-you')}
+            onPress={() => {
+              hapticLight();
+              setLocationSheetOpen(true);
+            }}
             style={styles.locationBlock}>
-            <View style={styles.locationIconCircle}>
-              <MapPin size={17} color={Colors.accent} strokeWidth={2.2} />
+            <View style={styles.locationPinCircle}>
+              <MapPin size={18} color={Colors.textInverse} strokeWidth={2.2} />
             </View>
             <View style={styles.locationTextWrap}>
-              <Text style={styles.locationEyebrow}>YOUR LOCATION</Text>
-              <View style={styles.locationValueRow}>
-                <Text style={styles.addressText} numberOfLines={1}>
-                  {profile?.homeAddress ?? 'Colombo, LK'}
-                </Text>
-                <ChevronDown size={14} color={Colors.textPrimary} strokeWidth={2.2} />
+              <View style={styles.locationEyebrowRow}>
+                <Text style={styles.locationEyebrow}>{t('yourLocationHeader')}</Text>
+                <ChevronDown size={13} color={Colors.textSecondary} strokeWidth={2.2} />
               </View>
+              <Text numberOfLines={1} style={styles.locationAreaTitle}>
+                {activeAddress.label}
+              </Text>
+              <Text numberOfLines={1} style={styles.locationStreetSub}>
+                {activeAddress.line}
+              </Text>
             </View>
           </Pressable>
 
-          <Pressable
-            onPress={() => router.push('/(tabs)/bookings')}
-            style={styles.bellBtn}
-            accessibilityLabel="Notifications">
-            <Bell size={19} color={Colors.textPrimary} strokeWidth={2} />
-            <View style={styles.bellDot} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setNotificationsOpen(true);
+              }}
+              style={styles.iconCircleBtn}
+              accessibilityLabel={t('notificationsLabel')}>
+              <Bell size={18} color={Colors.textPrimary} strokeWidth={2} />
+              {unreadNotificationCount > 0 ? <View style={styles.bellDot} /> : null}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                router.push('/(tabs)/profile');
+              }}
+              style={styles.profileChipBtn}
+              accessibilityLabel={t('tabProfile')}>
+              {profile?.avatarUrl ? (
+                <Image
+                  source={{ uri: profile.avatarUrl }}
+                  style={styles.profileChipImg}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                />
+              ) : (
+                <Text style={styles.profileChipText}>{userInitial}</Text>
+              )}
+            </Pressable>
+          </View>
         </View>
 
-        {/* Clean Headline */}
+        {/* 2. Crisp Headline */}
         <View style={styles.heroBlock}>
-          <Text style={styles.heroTitle}>Find a pro.</Text>
-          <Text style={styles.heroSubtitle}>Book trusted services on demand.</Text>
+          <Text style={styles.heroTitle}>{t('findAPro')}</Text>
         </View>
 
-        {/* Rounded Search Trigger + Filter Pill (opens animated full-screen Search & Filter) */}
-        <View style={styles.searchRow}>
-          <Pressable
-            onPress={() => setSearchModalOpen(true)}
-            style={styles.searchTrigger}>
-            <Search size={18} color={Colors.textSecondary} strokeWidth={2} />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.searchPlaceholder,
-                Boolean(searchQuery) && styles.searchPlaceholderFilled,
-              ]}>
-              {searchQuery || 'Search for a service...'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSearchModalOpen(true)}
-            style={styles.filterBtn}
-            accessibilityLabel="Open search and filters">
-            <SlidersHorizontal size={18} color={Colors.textInverse} strokeWidth={2.1} />
-          </Pressable>
-        </View>
-
-        {/* Patterned Obsidian Spotlight Card */}
-        <Pressable
-          onPress={() => setSearchModalOpen(true)}
-          style={styles.spotlightCard}>
-          <View pointerEvents="none" style={styles.spotlightPattern}>
-            <Svg width="180" height="140" viewBox="0 0 180 140">
-              <SvgCircle cx="136" cy="40" r="68" stroke="rgba(255,255,255,0.08)" strokeWidth="1" fill="none" />
-              <SvgCircle cx="136" cy="40" r="46" stroke="rgba(255,255,255,0.12)" strokeWidth="1" fill="none" />
-              <SvgCircle cx="136" cy="40" r="24" stroke="rgba(255,255,255,0.16)" strokeWidth="1" fill="none" />
-              <Path
-                d="M12 120 Q 65 92, 118 114 T 180 100"
-                stroke="rgba(255,255,255,0.12)"
-                strokeWidth="1.5"
-                fill="none"
-              />
-            </Svg>
-          </View>
-
-          <View style={styles.spotlightBadge}>
-            <Text style={styles.spotlightBadgeText}>SAME-DAY DISPATCH</Text>
-          </View>
-          <Text style={styles.spotlightTitle}>Need a trusted pro today?</Text>
-          <Text style={styles.spotlightSubtitle}>
-            Upfront LKR rates • Verified islandwide pros
+        {/* 3. Pill Search Bar with Embedded Filter Circle */}
+        <AnimatedPressable
+          onPressIn={() => {
+            searchBarScale.value = withTiming(0.982, { duration: 70 });
+          }}
+          onPressOut={() => {
+            searchBarScale.value = withTiming(1, { duration: 100 });
+          }}
+          onPress={() => openBrowse({ focusSearch: '1' })}
+          style={[styles.searchPill, searchBarAnimStyle]}>
+          <Search size={18} color={Colors.textSecondary} strokeWidth={2} />
+          <Text numberOfLines={1} style={styles.searchPlaceholder}>
+            {t('searchPlaceholder')}
           </Text>
-          <View style={styles.spotlightCta}>
-            <Text style={styles.spotlightCtaText}>Browse & Book</Text>
-            <ArrowUpRight size={14} color={Colors.textPrimary} strokeWidth={2.3} />
-          </View>
-        </Pressable>
-
-        {error ? (
-          <View style={styles.bannerWrap}>
-            <StatusBanner message={error} tone="error" />
-          </View>
-        ) : null}
-
-        {/* Clean Category Pills */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Categories</Text>
-          <Pressable onPress={() => router.push('/(tabs)/explore')} hitSlop={8}>
-            <Text style={styles.sectionAction}>See all</Text>
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              openBrowse({ openFilters: '1' });
+            }}
+            hitSlop={6}
+            style={styles.searchFilterCircle}>
+            <SlidersHorizontal size={15} color={Colors.textInverse} strokeWidth={2.2} />
           </Pressable>
-        </View>
+        </AnimatedPressable>
 
+        {/* 4. Quick Filter Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRow}>
+          contentContainerStyle={styles.quickChipsRow}>
           <Pressable
-            onPress={() => setSelectedSlug('all')}
-            style={[styles.catPill, selectedSlug === 'all' && styles.catPillActive]}>
-            <LayoutGrid
-              size={15}
-              color={selectedSlug === 'all' ? Colors.textInverse : Colors.textPrimary}
-              strokeWidth={2}
-            />
-            <Text style={[styles.catPillText, selectedSlug === 'all' && styles.catPillTextActive]}>
-              All Services
-            </Text>
+            onPress={() => openBrowse({ preset: 'available' })}
+            style={styles.quickChipBlue}>
+            <Zap size={13} color={Colors.primaryBright} fill={Colors.primaryBright} />
+            <Text style={styles.quickChipBlueText}>{t('availableNow')}</Text>
           </Pressable>
 
-          {categories.map((cat) => {
-            const active = selectedSlug === cat.slug;
-            const IconComp = CATEGORY_ICON_MAP[cat.slug] ?? HardHat;
-            return (
-              <Pressable
-                key={cat.id}
-                onPress={() => setSelectedSlug(active ? 'all' : cat.slug)}
-                style={[styles.catPill, active && styles.catPillActive]}>
-                <IconComp
-                  size={15}
-                  color={active ? Colors.textInverse : Colors.textPrimary}
-                  strokeWidth={2}
-                />
-                <Text style={[styles.catPillText, active && styles.catPillTextActive]}>
-                  {cat.name}
-                </Text>
-              </Pressable>
-            );
-          })}
+          <Pressable
+            onPress={() => openBrowse({ preset: 'nearby' })}
+            style={styles.quickChip}>
+            <MapPin size={13} color={Colors.textSecondary} />
+            <Text style={styles.quickChipText}>{t('within5Km')}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => openBrowse({ preset: 'top_rated' })}
+            style={styles.quickChip}>
+            <Star size={13} color={Colors.amber} fill={Colors.amber} />
+            <Text style={styles.quickChipText}>{t('rated48Plus')}</Text>
+          </Pressable>
         </ScrollView>
 
-        {/* Top Pros Nearby */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Top Pros Nearby</Text>
-          <Pressable onPress={() => setSearchModalOpen(true)} hitSlop={8}>
-            <Text style={styles.sectionAction}>Filter</Text>
-          </Pressable>
-        </View>
-
-        {loading ? (
-          <View style={styles.loaderWrap}>
-            <ActivityIndicator size="large" color={Colors.accent} />
+        {marketplaceError ? (
+          <View style={styles.bannerWrap}>
+            <StatusBanner message={marketplaceError} tone="error" />
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                void refreshMarketplace();
+              }}
+              style={styles.retryPill}>
+              <Text style={styles.retryPillText}>{t('retryLoadingPros')}</Text>
+            </Pressable>
           </View>
-        ) : filteredWorkers.length === 0 ? (
-          <Card surface="secondary" radius="md" padding="lg">
-            <Text style={styles.emptyTitle}>No matching professionals</Text>
-            <Text style={styles.emptyBody}>
-              Try clearing your search or selecting All Services.
-            </Text>
-          </Card>
+        ) : null}
+
+        {marketplaceLoading && categories.length === 0 ? (
+          <HomeSkeleton />
         ) : (
-          <View style={styles.workersList}>
-            {filteredWorkers.map((worker) => (
-              <WorkerCard
-                key={worker.id}
-                worker={worker}
-                onBookPress={handleOpenBookService}
-              />
-            ))}
-          </View>
-        )}
-      </ScrollView>
+          <>
+            {/* 5. Post a Gig Vivid Cobalt/Blue Banner */}
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                router.push('/post-gig');
+              }}
+              style={({ pressed }) => [styles.postGigBanner, pressed && { opacity: 0.94 }]}>
+              <Svg
+                width="100%"
+                height="100%"
+                viewBox="0 0 340 96"
+                preserveAspectRatio="none"
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none">
+                <Defs>
+                  <LinearGradient id="gigGrad" x1="0" y1="0" x2="1" y2="1">
+                    <Stop offset="0%" stopColor="#1D4ED8" />
+                    <Stop offset="100%" stopColor="#2563EB" />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="340" height="96" fill="url(#gigGrad)" />
+                <Circle cx="285" cy="18" r="56" fill="rgba(255,255,255,0.09)" />
+                <Circle cx="315" cy="78" r="42" fill="rgba(255,255,255,0.08)" />
+              </Svg>
 
-      {/* Full-Screen Animated Search & Filter Sheet */}
-      <Modal
-        visible={searchModalOpen}
-        animationType="none"
-        transparent={false}
-        onRequestClose={() => setSearchModalOpen(false)}>
-        <Animated.View
-          entering={FadeIn.duration(150)}
-          style={[
-            styles.modalRoot,
-            {
-              paddingTop: insets.top + Spacing.md,
-              paddingBottom: insets.bottom + Spacing.md,
-            },
-          ]}>
-          <Animated.View entering={SlideInDown.duration(220)} style={styles.modalInner}>
-            <View style={styles.modalSearchRow}>
-              <View style={styles.modalSearchInputWrap}>
-                <Search size={18} color={Colors.textSecondary} strokeWidth={2} />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search electrician, plumber, Colombo..."
-                  placeholderTextColor={Colors.textTertiary}
-                  cursorColor={Colors.textPrimary}
-                  selectionColor="rgba(17, 24, 39, 0.22)"
-                  autoFocus
-                  style={styles.modalSearchInput}
-                />
-                {searchQuery.length > 0 ? (
-                  <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                    <X size={16} color={Colors.textSecondary} />
-                  </Pressable>
-                ) : null}
+              <View style={styles.gigBannerIcon}>
+                <Briefcase size={20} color={Colors.primaryBright} strokeWidth={2.2} />
               </View>
 
-              <Pressable
-                onPress={() => setSearchModalOpen(false)}
-                style={styles.modalCloseBtn}
-                hitSlop={8}>
-                <X size={20} color={Colors.textPrimary} strokeWidth={2} />
-              </Pressable>
-            </View>
-
-            <View style={styles.filterGroup}>
-              <Text style={styles.filterLabel}>Sort by</Text>
-              <View style={styles.filterChipsRow}>
-                {(
-                  [
-                    { key: 'rating', label: 'Top Rated' },
-                    { key: 'distance', label: 'Nearest' },
-                    { key: 'rate', label: 'Lowest Rate' },
-                  ] as const
-                ).map((item) => {
-                  const active = sortBy === item.key;
-                  return (
-                    <Pressable
-                      key={item.key}
-                      onPress={() => setSortBy(item.key)}
-                      style={[styles.filterChip, active && styles.filterChipActive]}>
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active && styles.filterChipTextActive,
-                        ]}>
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                <Pressable
-                  onPress={() => setVerifiedOnly((prev) => !prev)}
-                  style={[styles.filterChip, verifiedOnly && styles.filterChipActive]}>
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      verifiedOnly && styles.filterChipTextActive,
-                    ]}>
-                    Verified
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.modalCatScroll}
-              contentContainerStyle={styles.modalCatContent}>
-              <Pressable
-                onPress={() => setSelectedSlug('all')}
-                style={[styles.catPill, selectedSlug === 'all' && styles.catPillActive]}>
-                <Text
-                  style={[styles.catPillText, selectedSlug === 'all' && styles.catPillTextActive]}>
-                  All
+              <View style={styles.gigBannerCopy}>
+                <Text style={styles.gigBannerTitle}>{t('postAGig')}</Text>
+                <Text numberOfLines={1} style={styles.gigBannerSub}>
+                  {t('gigHeroTitle')}
                 </Text>
+              </View>
+
+              <View style={styles.gigNewPill}>
+                <Text style={styles.gigNewPillText}>{t('newBadge')}</Text>
+                <ArrowRight size={13} color={Colors.primary} strokeWidth={2.4} />
+              </View>
+            </Pressable>
+
+            {/* 6. Categories — Strictly 4 Clean Items */}
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{t('categories')}</Text>
+              <Pressable onPress={() => openBrowse()} hitSlop={8}>
+                <Text style={styles.sectionAction}>{t('seeAll')}</Text>
               </Pressable>
-              {categories.map((cat) => {
-                const active = selectedSlug === cat.slug;
+            </View>
+
+            <View style={styles.catGrid}>
+              {homeCategoryTiles.map((cat) => {
+                const count = workerCountBySlug.get(cat.slug) ?? 12;
                 return (
                   <Pressable
                     key={cat.id}
-                    onPress={() => setSelectedSlug(active ? 'all' : cat.slug)}
-                    style={[styles.catPill, active && styles.catPillActive]}>
-                    <Text style={[styles.catPillText, active && styles.catPillTextActive]}>
-                      {cat.name}
+                    onPress={() => openBrowse({ category: cat.slug })}
+                    style={({ pressed }) => [
+                      styles.catCard,
+                      pressed && styles.catCardPressed,
+                    ]}>
+                    <View style={styles.catIconWrap}>
+                      <CategorySvgIcon slug={cat.slug} size={30} />
+                    </View>
+                    <Text numberOfLines={2} style={styles.catName}>
+                      {getCategoryLabel(cat.slug, cat.name, language)}
+                    </Text>
+                    <Text style={styles.catCount}>
+                      {count * 24} {t('prosCount')}
                     </Text>
                   </Pressable>
                 );
               })}
-            </ScrollView>
 
-            <ScrollView
-              style={styles.modalResultsScroll}
-              contentContainerStyle={styles.modalResultsContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}>
-              <Text style={styles.resultsCount}>
-                {filteredWorkers.length} professional{filteredWorkers.length === 1 ? '' : 's'} found
-              </Text>
+              <Pressable
+                onPress={() => openBrowse()}
+                style={({ pressed }) => [
+                  styles.catCard,
+                  pressed && styles.catCardPressed,
+                ]}>
+                <View style={styles.catIconWrap}>
+                  <CategorySvgIcon slug="all" size={30} />
+                </View>
+                <Text numberOfLines={2} style={styles.catName}>
+                  {t('allServices')}
+                </Text>
+                <Text style={styles.catCount}>
+                  {workers.length}+ {t('prosCount')}
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Redesigned Active Booking Tracker (Confirmed -> On the way -> In progress -> Done) */}
+            {activeTrackingJob ? (
+              <View style={styles.trackerSection}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>{t('activeBookingTracker')}</Text>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      router.push('/(tabs)/bookings');
+                    }}
+                    hitSlop={8}>
+                    <Text style={styles.sectionAction}>{t('trackJob')}</Text>
+                  </Pressable>
+                </View>
+
+                <BookingStageTracker
+                  job={activeTrackingJob}
+                  thread={activeTrackingThread}
+                  showJobTitle
+                  onPressCard={() => router.push('/(tabs)/bookings')}
+                  onPressChat={
+                    activeTrackingThread
+                      ? () =>
+                          router.push({
+                            pathname: '/chat/[id]',
+                            params: { id: activeTrackingThread.id },
+                          })
+                      : undefined
+                  }
+                />
+              </View>
+            ) : null}
+
+            {/* 7. Cleaner Promotions Horizontal Slider */}
+            <View style={styles.promoSection}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.promoHeaderLeft}>
+                  <View style={styles.promoIconBadge}>
+                    <Ticket size={14} color={Colors.textInverse} strokeWidth={2.2} />
+                  </View>
+                  <Text style={styles.sectionTitle}>{t('featuredPromos')}</Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    router.push({ pathname: '/promo/[id]', params: { id: 'promo-1' } });
+                  }}
+                  hitSlop={8}>
+                  <Text style={styles.sectionAction}>{t('seeAll')}</Text>
+                </Pressable>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.promoSlider}>
+                {PROMO_ITEMS.map((promo) => (
+                  <Pressable
+                    key={promo.id}
+                    onPress={() => {
+                      hapticLight();
+                      router.push({ pathname: '/promo/[id]', params: { id: promo.id } });
+                    }}
+                    style={({ pressed }) => [styles.promoCard, pressed && { opacity: 0.93 }]}>
+                    <Image
+                      source={{ uri: promo.image }}
+                      style={StyleSheet.absoluteFill}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={80}
+                    />
+                    <View style={styles.promoScrim} />
+                    <View style={styles.promoTopBadge}>
+                      <Text style={styles.promoTopBadgeText}>{t(promo.badgeKey)}</Text>
+                    </View>
+                    <View style={styles.promoBottomCopy}>
+                      <Text numberOfLines={1} style={styles.promoCardTitle}>
+                        {t(promo.titleKey)}
+                      </Text>
+                      <View style={styles.promoMetaRow}>
+                        <Text style={styles.promoCodePlain}>{promo.code}</Text>
+                        <ArrowRight size={14} color="#FFFFFF" strokeWidth={2.2} />
+                      </View>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* 8. Recently Contacted (COMPLETELY HIDDEN when zero recent contacts) */}
+            {recentWorkers.length > 0 ? (
+              <View style={styles.recentSection}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>{t('recentlyContacted')}</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.recentSlider}>
+                  {recentWorkers.map((worker) => (
+                    <Pressable
+                      key={worker.id}
+                      onPress={() => {
+                        hapticLight();
+                        openWorkerProfile(worker.id);
+                      }}
+                      style={styles.recentCard}>
+                      <View style={styles.recentTop}>
+                        <View style={styles.recentAvatar}>
+                          <Text style={styles.recentInitials}>
+                            {worker.full_name.slice(0, 2).toUpperCase()}
+                          </Text>
+                          {worker.avatar_url ? (
+                            <Image
+                              source={{ uri: worker.avatar_url }}
+                              style={StyleSheet.absoluteFillObject}
+                              contentFit="cover"
+                              cachePolicy="memory-disk"
+                              transition={80}
+                            />
+                          ) : null}
+                        </View>
+                        <View style={styles.recentRating}>
+                          <Star size={11} color={Colors.amber} fill={Colors.amber} />
+                          <Text style={styles.recentRatingText}>
+                            {Number(worker.rating).toFixed(1)}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text numberOfLines={1} style={styles.recentName}>
+                        {worker.full_name}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.recentCat}>
+                        {getCategoryLabel(
+                          worker.category?.slug,
+                          worker.category?.name ?? 'Pro',
+                          language
+                        )}
+                      </Text>
+                      <Text style={styles.recentRate}>
+                        {formatLkr(Number(worker.hourly_rate_lkr))}
+                        {t('perHr')}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* 9. Top Rated Near You (Strictly 3) */}
+            <View style={styles.topProsSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>{t('topRatedNearYou')}</Text>
+                <Pressable onPress={() => openBrowse()} hitSlop={8}>
+                  <Text style={styles.sectionAction}>{t('seeAll')}</Text>
+                </Pressable>
+              </View>
+
               <View style={styles.workersList}>
-                {filteredWorkers.map((worker) => (
+                {topRatedWorkers.map((worker, idx) => (
                   <WorkerCard
                     key={worker.id}
                     worker={worker}
-                    onBookPress={handleOpenBookService}
+                    index={idx}
+                    onBookPress={(w) => {
+                      hapticLight();
+                      router.push({ pathname: '/book-service', params: { workerId: w.id } });
+                    }}
+                    onProfilePress={(w) => openWorkerProfile(w.id)}
                   />
                 ))}
               </View>
-            </ScrollView>
-
-            <View style={styles.modalBottomBar}>
-              <Button
-                label="Show Results"
-                onPress={() => setSearchModalOpen(false)}
-              />
             </View>
-          </Animated.View>
-        </Animated.View>
-      </Modal>
+
+            {/* 10. New Section Below Top Rated: Popular Home Tasks */}
+            <View style={styles.tasksSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>{t('popularHomeTasks')}</Text>
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    router.push('/post-gig');
+                  }}
+                  hitSlop={8}>
+                  <Text style={styles.sectionAction}>{t('postAGig')}</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.tasksGrid}>
+                {QUICK_TASKS.map((task) => {
+                  const IconComp = task.Icon;
+                  return (
+                    <Pressable
+                      key={task.id}
+                      onPress={() => openBrowse({ category: task.category })}
+                      style={({ pressed }) => [
+                        styles.taskCard,
+                        pressed && { opacity: 0.86 },
+                      ]}>
+                      <View style={[styles.taskIconBox, { backgroundColor: task.tint }]}>
+                        <IconComp size={18} color={task.color} strokeWidth={2.2} />
+                      </View>
+                      <Text numberOfLines={2} style={styles.taskTitle}>
+                        {t(task.titleKey)}
+                      </Text>
+                      <Text style={styles.taskPrice}>
+                        {t('fromLabel')} {formatLkr(task.fromLkr)}
+                        {t('perHr')}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* 11. Baas Guarantee Trust Footer */}
+            <View style={styles.guaranteeCard}>
+              <View style={styles.guaranteeIcon}>
+                <ShieldCheck size={18} color={Colors.primaryBright} strokeWidth={2.2} />
+              </View>
+              <Text style={styles.guaranteeText}>
+                {t('baasGuaranteePrefix')}
+                <Text style={styles.guaranteeBold}>{t('baasGuaranteeName')}</Text>
+                {t('baasGuaranteeSuffix')}
+              </Text>
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      <LocationSheet
+        visible={locationSheetOpen}
+        onClose={() => setLocationSheetOpen(false)}
+      />
+
+      <NotificationsSheet
+        visible={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+      />
     </View>
   );
 }
@@ -603,14 +701,14 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.sm,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.xl,
-    gap: Spacing.md,
+    marginBottom: Spacing.lg,
+    gap: Spacing.sm,
   },
   locationBlock: {
     flex: 1,
@@ -618,41 +716,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  locationIconCircle: {
+  locationPinCircle: {
     width: 40,
     height: 40,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: 20,
+    backgroundColor: Colors.primaryBright,
     alignItems: 'center',
     justifyContent: 'center',
   },
   locationTextWrap: {
     flex: 1,
   },
-  locationEyebrow: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10.5,
-    letterSpacing: 0.8,
-    color: Colors.textSecondary,
-  },
-  locationValueRow: {
+  locationEyebrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 1,
+    gap: 3,
   },
-  addressText: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.callout,
+  locationEyebrow: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11,
+    color: Colors.textSecondary,
+  },
+  locationAreaTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 15,
     color: Colors.textPrimary,
-    flexShrink: 1,
   },
-  bellBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: Radii.pill,
+  locationStreetSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11.5,
+    color: Colors.textMuted,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  iconCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
@@ -662,123 +765,171 @@ const styles = StyleSheet.create({
   },
   bellDot: {
     position: 'absolute',
-    top: 10,
-    right: 11,
-    width: 7,
-    height: 7,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+    top: 9,
+    right: 10,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.amber,
     borderWidth: 1.5,
     borderColor: Colors.background,
   },
+  profileChipBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  profileChipImg: {
+    width: '100%',
+    height: '100%',
+  },
+  profileChipText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 15,
+    color: Colors.primary,
+  },
   heroBlock: {
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.md,
   },
   heroTitle: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 32,
+    fontSize: 27,
     color: Colors.textPrimary,
-    letterSpacing: -0.9,
+    letterSpacing: -0.7,
   },
-  heroSubtitle: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.body,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    marginBottom: Spacing.xxl,
-  },
-  searchTrigger: {
-    flex: 1,
+  searchPill: {
     height: 54,
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surface,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
+    paddingLeft: Spacing.lg,
+    paddingRight: 7,
     gap: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   searchPlaceholder: {
     flex: 1,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.body,
-    color: Colors.textTertiary,
+    color: Colors.textMuted,
   },
-  searchPlaceholderFilled: {
-    color: Colors.textPrimary,
-    fontFamily: Typography.fonts.bodyMedium,
-  },
-  filterBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 22,
-    backgroundColor: Colors.accent,
+  searchFilterCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.textPrimary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  spotlightCard: {
-    borderRadius: Radii.cardLg,
-    backgroundColor: Colors.accent,
-    padding: Spacing.xl,
-    marginBottom: Spacing.xxl,
-    overflow: 'hidden',
-    position: 'relative',
+  quickChipsRow: {
+    gap: Spacing.sm,
+    marginBottom: Spacing.xl,
   },
-  spotlightPattern: {
-    position: 'absolute',
-    right: -12,
-    top: -10,
-  },
-  spotlightBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    marginBottom: Spacing.sm,
-  },
-  spotlightBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: Colors.textInverse,
-  },
-  spotlightTitle: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 20,
-    color: Colors.textInverse,
-    letterSpacing: -0.4,
-  },
-  spotlightSubtitle: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
-    color: 'rgba(255, 255, 255, 0.78)',
-    marginTop: 4,
-    marginBottom: Spacing.lg,
-  },
-  spotlightCta: {
-    alignSelf: 'flex-start',
+  quickChipBlue: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 9,
+    gap: 5,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  quickChipBlueText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primary,
+  },
+  quickChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
     backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  spotlightCtaText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+  quickChipText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 12,
+    color: Colors.textSecondary,
   },
   bannerWrap: {
     marginBottom: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  retryPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  retryPillText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primary,
+  },
+  postGigBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderRadius: 22,
+    padding: Spacing.lg,
+    marginBottom: Spacing.xxl,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: Colors.primaryBright,
+  },
+  gigBannerIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gigBannerCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  gigBannerTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 16,
+    color: Colors.textInverse,
+  },
+  gigBannerSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12.5,
+    color: 'rgba(255, 255, 255, 0.85)',
+  },
+  gigNewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.background,
+  },
+  gigNewPillText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 13,
+    color: Colors.primary,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -787,296 +938,266 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   sectionTitle: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: Spacing.sm,
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.h3,
     color: Colors.textPrimary,
     letterSpacing: -0.3,
   },
   sectionAction: {
+    flexShrink: 0,
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
+    color: Colors.primaryBright,
   },
-  categoryRow: {
-    gap: Spacing.sm,
-    paddingBottom: Spacing.xxl,
-  },
-  catPill: {
+  catGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 11,
-    borderRadius: Radii.pill,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: Spacing.md,
+    marginBottom: Spacing.xxl,
+  },
+  catCard: {
+    width: '23.5%',
+    minHeight: 112,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.background,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    position: 'relative',
   },
-  catPillActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
+  catCardPressed: {
+    opacity: 0.8,
   },
-  catPillText: {
+  catIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catName: {
     fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.callout,
+    fontSize: 11.5,
     color: Colors.textPrimary,
+    textAlign: 'center',
   },
-  catPillTextActive: {
+  catCount: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 10,
+    color: Colors.textMuted,
+  },
+  trackerSection: {
+    marginBottom: Spacing.xxl,
+  },
+  promoSection: {
+    marginBottom: Spacing.xxl,
+  },
+  promoHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  promoIconBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promoSlider: {
+    gap: Spacing.md,
+  },
+  promoCard: {
+    width: 244,
+    height: 144,
+    borderRadius: 20,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    padding: Spacing.md,
+    position: 'relative',
+    backgroundColor: Colors.primary,
+  },
+  promoScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(11, 19, 36, 0.44)',
+  },
+  promoTopBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+  },
+  promoTopBadgeText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.primary,
+  },
+  promoBottomCopy: {
+    gap: 4,
+  },
+  promoCardTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 16,
     color: Colors.textInverse,
   },
-  loaderWrap: {
-    paddingVertical: Spacing.xxxl,
-    alignItems: 'center',
-  },
-  emptyTitle: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.body,
-    color: Colors.textPrimary,
-  },
-  emptyBody: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-  workersList: {
-    gap: Spacing.md,
-  },
-  workerCard: {
-    backgroundColor: Colors.background,
-    borderRadius: Radii.cardLg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-  },
-  workerTopRow: {
+  promoMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  promoCodePlain: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11.5,
+    color: 'rgba(255, 255, 255, 0.88)',
+    letterSpacing: 0.7,
+  },
+  recentSection: {
+    marginBottom: Spacing.xxl,
+  },
+  recentSlider: {
     gap: Spacing.md,
   },
-  workerPortraitWrap: {
-    width: 70,
-    height: 70,
+  recentCard: {
+    width: 154,
     borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
     borderWidth: 1,
     borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    padding: Spacing.md,
+    gap: 4,
+  },
+  recentTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  recentAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: Colors.surfaceTint,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  workerPortraitImg: {
-    width: '100%',
-    height: '100%',
-  },
-  workerInitials: {
+  recentInitials: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 22,
-    color: Colors.textPrimary,
+    fontSize: 15,
+    color: Colors.primary,
   },
-  workerInfoCol: {
-    flex: 1,
-    gap: 5,
-  },
-  workerTagRow: {
+  recentRating: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  categoryBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  categoryBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.5,
-    color: Colors.textSecondary,
-  },
-  ratingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: Radii.pill,
     backgroundColor: Colors.warningBg,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
   },
-  ratingText: {
+  recentRatingText: {
     fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.warning,
+    fontSize: 11,
+    color: Colors.amber,
   },
-  workerNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  workerName: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h3,
-    color: Colors.textPrimary,
-    flexShrink: 1,
-  },
-  workerMetricsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  metricItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metricText: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-  },
-  metricDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: Colors.textTertiary,
-  },
-  workerDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: Spacing.md,
-  },
-  workerFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  rateEyebrow: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.6,
-    color: Colors.textSecondary,
-  },
-  rateValue: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h3,
-    color: Colors.textPrimary,
-    marginTop: 1,
-  },
-  bookNowBtn: {
-    backgroundColor: Colors.accent,
-    borderRadius: Radii.pill,
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: 11,
-  },
-  bookNowText: {
+  recentName: {
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textInverse,
-  },
-  modalRoot: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  modalInner: {
-    flex: 1,
-    paddingHorizontal: Spacing.xl,
-  },
-  modalSearchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginBottom: Spacing.lg,
-  },
-  modalSearchInputWrap: {
-    flex: 1,
-    height: 52,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.borderFocused,
-    backgroundColor: Colors.surfaceSecondary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  modalSearchInput: {
-    flex: 1,
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  modalCloseBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radii.pill,
+  recentCat: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11.5,
+    color: Colors.textSecondary,
+  },
+  recentRate: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primary,
+    marginTop: 2,
+  },
+  topProsSection: {
+    marginBottom: Spacing.xxl,
+  },
+  workersList: {
+    gap: Spacing.md,
+  },
+  tasksSection: {
+    marginBottom: Spacing.xl,
+  },
+  tasksGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: Spacing.md,
+  },
+  taskCard: {
+    width: '48.2%',
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: Colors.border,
+    backgroundColor: Colors.background,
+    padding: Spacing.md,
+    gap: 6,
+  },
+  taskIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  taskTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 13.5,
+    color: Colors.textPrimary,
+    lineHeight: 18,
+    minHeight: 36,
+  },
+  taskPrice: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primary,
+  },
+  guaranteeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.lg,
+    borderRadius: Radii.card,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  guaranteeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterGroup: {
-    marginBottom: Spacing.md,
-  },
-  filterLabel: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.sm,
-  },
-  filterChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  filterChipActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
-  },
-  filterChipText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textPrimary,
-  },
-  filterChipTextActive: {
-    color: Colors.textInverse,
-  },
-  modalCatScroll: {
-    maxHeight: 46,
-    marginBottom: Spacing.md,
-  },
-  modalCatContent: {
-    gap: Spacing.sm,
-    alignItems: 'center',
-  },
-  modalResultsScroll: {
+  guaranteeText: {
     flex: 1,
-  },
-  modalResultsContent: {
-    paddingBottom: Spacing.xl,
-  },
-  resultsCount: {
-    fontFamily: Typography.fonts.bodyMedium,
+    fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
-    marginBottom: Spacing.md,
+    lineHeight: 19,
   },
-  modalBottomBar: {
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
+  guaranteeBold: {
+    fontFamily: Typography.fonts.headingBold,
+    color: Colors.textPrimary,
   },
 });

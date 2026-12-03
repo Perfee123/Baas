@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { useSignIn } from '@clerk/expo';
@@ -7,15 +7,18 @@ import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { BaasLogo } from '@/components/ui/BaasLogo';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { isLikelyNetworkError, useNetworkStatus } from '@/components/ui/NetworkStatus';
 import { StatusBanner } from '@/components/ui/StatusBanner';
-import { TermsModal } from '@/components/ui/TermsModal';
 import { Colors, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 import { classifyClerkError } from '@/utils/clerkErrors';
-import { validateEmail, validatePassword } from '@/utils/validation';
+import { sanitizeTextInput, validateEmail, validatePassword } from '@/utils/validation';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { signIn, fetchStatus } = useSignIn();
+  const { isOffline, checkNow, markOfflineSuspected } = useNetworkStatus();
   const passwordRef = useRef<TextInput>(null);
 
   const [email, setEmail] = useState('');
@@ -24,19 +27,34 @@ export default function LoginScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
+  const [completingSignIn, setCompletingSignIn] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       setEmailError(null);
       setPasswordError(null);
       setFormError(null);
+      setCompletingSignIn(false);
     }, [])
   );
 
-  const isBusy = submitting || fetchStatus === 'fetching';
+  // Safety guard in case sign-in completes without immediately leaving the login screen
+  useEffect(() => {
+    if (!completingSignIn) return;
+    const timer = setTimeout(() => {
+      setCompletingSignIn(false);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [completingSignIn]);
+
+  const isBusy = submitting || completingSignIn || fetchStatus === 'fetching';
 
   const applyClerkError = (err: unknown) => {
+    if (isOffline || isLikelyNetworkError(err)) {
+      markOfflineSuspected();
+      setFormError(t('noInternetError'));
+      return;
+    }
     const classified = classifyClerkError(err);
     if (classified.target === 'email') {
       setEmailError(classified.message);
@@ -48,7 +66,7 @@ export default function LoginScreen() {
   };
 
   const handleSignIn = async () => {
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = sanitizeTextInput(email).toLowerCase();
     const nextEmailErr = validateEmail(cleanEmail);
     const nextPasswordErr = validatePassword(password, false);
 
@@ -57,6 +75,14 @@ export default function LoginScreen() {
     setFormError(null);
 
     if (nextEmailErr || nextPasswordErr) return;
+
+    if (isOffline) {
+      const reachable = await checkNow();
+      if (!reachable) {
+        setFormError(t('noInternetError'));
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
@@ -80,7 +106,10 @@ export default function LoginScreen() {
 
         if (finalizeError) {
           applyClerkError(finalizeError);
+          return;
         }
+        // Keep spinner active smoothly until root navigator transitions out of login
+        setCompletingSignIn(true);
         return;
       }
 
@@ -88,13 +117,11 @@ export default function LoginScreen() {
         signIn.status === 'needs_second_factor' ||
         signIn.status === 'needs_client_trust'
       ) {
-        setFormError(
-          'Extra verification is needed for this account. Try resetting your password to verify this device.'
-        );
+        setFormError(t('authExtraVerification'));
         return;
       }
 
-      setFormError('Unable to complete sign-in. Please check your credentials and try again.');
+      setFormError(t('authSignInFailed'));
     } catch (err) {
       applyClerkError(err);
     } finally {
@@ -103,134 +130,131 @@ export default function LoginScreen() {
   };
 
   return (
-    <>
-      <AuthScaffold
-        showHeaderPattern
-        header={
-          <View style={styles.header}>
-            <BaasLogo size={68} />
-            <Text style={styles.brandWord}>බාස්</Text>
-            <Text style={styles.heading}>Welcome back</Text>
-            <Text style={styles.subtitle}>Trusted pros across Sri Lanka</Text>
-          </View>
-        }>
-        <View style={styles.fields}>
+    <AuthScaffold
+      showHeaderPattern
+      header={
+        <View style={styles.header}>
+          <BaasLogo size={96} />
+          <Text style={styles.heading}>{t('welcomeBack')}</Text>
+          <Text style={styles.subtitle}>{t('signInSubtitle')}</Text>
+        </View>
+      }>
+      <View style={styles.fields}>
+        <Input
+          label={t('emailLabel')}
+          placeholder={t('emailPlaceholder')}
+          value={email}
+          onChangeText={(text) => {
+            setEmail(text);
+            if (emailError) setEmailError(null);
+            if (formError) setFormError(null);
+          }}
+          error={emailError}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="email"
+          textContentType="emailAddress"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          leftAdornment={<Mail size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+        />
+
+        <View>
           <Input
-            label="Email"
-            value={email}
+            ref={passwordRef}
+            label={t('passwordLabel')}
+            placeholder={t('passwordPlaceholder')}
+            value={password}
             onChangeText={(text) => {
-              setEmail(text);
-              if (emailError) setEmailError(null);
+              setPassword(text);
+              if (passwordError) setPasswordError(null);
               if (formError) setFormError(null);
             }}
-            error={emailError}
-            placeholder="you@example.com"
-            keyboardType="email-address"
+            error={passwordError}
+            isPassword
             autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            returnKeyType="next"
-            onSubmitEditing={() => passwordRef.current?.focus()}
-            leftAdornment={<Mail size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+            autoComplete="password"
+            textContentType="password"
+            returnKeyType="done"
+            onSubmitEditing={handleSignIn}
+            leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
           />
 
-          <View>
-            <Input
-              ref={passwordRef}
-              label="Password"
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (passwordError) setPasswordError(null);
-                if (formError) setFormError(null);
-              }}
-              error={passwordError}
-              placeholder="Enter your password"
-              isPassword
-              autoCapitalize="none"
-              autoComplete="password"
-              returnKeyType="done"
-              onSubmitEditing={handleSignIn}
-              leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
-            />
-
-            <View style={styles.forgotRow}>
-              <Pressable
-                hitSlop={8}
-                onPress={() =>
-                  router.push({
-                    pathname: '/(auth)/forgot-password',
-                    params: email.trim() ? { email: email.trim().toLowerCase() } : {},
-                  })
-                }>
-                <Text style={styles.forgotLink}>Forgot password?</Text>
-              </Pressable>
-            </View>
+          <View style={styles.forgotRow}>
+            <Pressable
+              hitSlop={8}
+              onPress={() =>
+                router.push({
+                  pathname: '/(auth)/forgot-password',
+                  params: email.trim() ? { email: email.trim().toLowerCase() } : {},
+                })
+              }>
+              <Text style={styles.forgotLink}>{t('forgotPassword')}</Text>
+            </Pressable>
           </View>
         </View>
+      </View>
 
-        <View style={styles.actionsBlock}>
-          {formError ? <StatusBanner message={formError} tone="error" /> : null}
+      <View style={styles.actionsBlock}>
+        {formError ? <StatusBanner message={formError} tone="error" /> : null}
 
-          <Button label="Sign In" onPress={handleSignIn} loading={isBusy} />
+        <Button label={t('signIn')} onPress={handleSignIn} loading={isBusy} />
 
-          <View style={styles.signupRow}>
-            <Text style={styles.footerText}>New to බාස්? </Text>
-            <Link href="/(auth)/signup" asChild>
-              <Pressable hitSlop={8}>
-                <Text style={styles.footerLink}>Create account</Text>
-              </Pressable>
-            </Link>
-          </View>
+        <View style={styles.signupRow}>
+          <Text style={styles.footerText}>{t('newToBaas')}</Text>
+          <Link href="/(auth)/signup" asChild>
+            <Pressable hitSlop={8}>
+              <Text style={styles.footerLink}>{t('createAccount')}</Text>
+            </Pressable>
+          </Link>
+        </View>
 
-          <Text style={styles.legalText}>
-            By continuing, you agree to our{' '}
-            <Text style={styles.legalLink} onPress={() => setLegalTab('terms')}>
-              Terms of Service
-            </Text>{' '}
-            and{' '}
-            <Text style={styles.legalLink} onPress={() => setLegalTab('privacy')}>
-              Privacy Policy
-            </Text>
-            .
+        <Text style={styles.legalText}>
+          {t('byContinuing')}
+          <Text
+            style={styles.legalLink}
+            onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}>
+            {t('termsOfService')}
           </Text>
-        </View>
-      </AuthScaffold>
-
-      <TermsModal
-        visible={legalTab !== null}
-        initialTab={legalTab ?? 'terms'}
-        onClose={() => setLegalTab(null)}
-      />
-    </>
+          {t('andWord')}
+          <Text
+            style={styles.legalLink}
+            onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}>
+            {t('privacyPolicy')}
+          </Text>
+          .
+        </Text>
+      </View>
+    </AuthScaffold>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.sm,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.xs,
   },
   brandWord: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 15,
-    color: Colors.textSecondary,
+    fontSize: 14,
+    color: Colors.primary,
     letterSpacing: 0.4,
-    marginTop: Spacing.sm,
+    marginTop: 6,
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 28,
+    fontSize: 26,
     color: Colors.textPrimary,
-    letterSpacing: -0.7,
-    marginTop: Spacing.xs,
+    letterSpacing: -0.6,
+    marginTop: 2,
   },
   subtitle: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
-    marginTop: 4,
+    marginTop: 2,
   },
   fields: {
     gap: Spacing.lg,
@@ -242,7 +266,7 @@ const styles = StyleSheet.create({
   forgotLink: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primary,
   },
   actionsBlock: {
     marginTop: Spacing.xl,
@@ -250,8 +274,10 @@ const styles = StyleSheet.create({
   },
   signupRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 2,
   },
   footerText: {
     fontFamily: Typography.fonts.bodyRegular,
@@ -261,17 +287,19 @@ const styles = StyleSheet.create({
   footerLink: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primaryBright,
   },
   legalText: {
     fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11.5,
+    fontSize: 12,
     color: Colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 18,
+    marginTop: Spacing.xs,
   },
   legalLink: {
     fontFamily: Typography.fonts.bodySemiBold,
-    color: Colors.textPrimary,
+    color: Colors.primary,
+    textDecorationLine: 'underline',
   },
 });

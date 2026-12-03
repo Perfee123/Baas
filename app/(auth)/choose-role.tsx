@@ -13,16 +13,18 @@ import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { Button } from '@/components/ui/Button';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import type { TranslationKey } from '@/constants/translations';
 import { useAuth, type BaasRole } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatClerkError } from '@/utils/clerkErrors';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface RoleOption {
   role: BaasRole;
-  title: string;
-  subtitle: string;
-  badge: string;
+  titleKey: TranslationKey;
+  subtitleKey: TranslationKey;
+  badgeKey: TranslationKey;
   disabled?: boolean;
   Icon: typeof User;
 }
@@ -30,16 +32,16 @@ interface RoleOption {
 const ROLE_OPTIONS: RoleOption[] = [
   {
     role: 'customer',
-    title: 'I need a pro',
-    subtitle: 'Book verified electricians, plumbers, AC techs & trades at transparent LKR rates.',
-    badge: 'Customer',
+    titleKey: 'roleNeedProTitle',
+    subtitleKey: 'roleNeedProSub',
+    badgeKey: 'roleCustomer',
     Icon: User,
   },
   {
     role: 'worker',
-    title: "I'm a skilled pro",
-    subtitle: 'Worker onboarding is temporarily paused while we finalize pro verification.',
-    badge: 'Under Maintenance',
+    titleKey: 'roleSkilledProTitle',
+    subtitleKey: 'roleSkilledProSub',
+    badgeKey: 'roleUnderMaintenance',
     disabled: true,
     Icon: Wrench,
   },
@@ -56,6 +58,7 @@ function RoleCard({
   index: number;
   onSelect: () => void;
 }) {
+  const { t } = useLanguage();
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -119,7 +122,7 @@ function RoleCard({
                   selected && !disabled && styles.badgeTextSelected,
                   disabled && styles.badgeTextMaintenance,
                 ]}>
-                {option.badge}
+                {t(option.badgeKey)}
               </Text>
             </View>
 
@@ -132,9 +135,9 @@ function RoleCard({
         </View>
 
         <Text style={[styles.cardTitle, disabled && styles.cardTitleDisabled]}>
-          {option.title}
+          {t(option.titleKey)}
         </Text>
-        <Text style={styles.cardSubtitle}>{option.subtitle}</Text>
+        <Text style={styles.cardSubtitle}>{t(option.subtitleKey)}</Text>
       </AnimatedPressable>
     </Animated.View>
   );
@@ -142,6 +145,7 @@ function RoleCard({
 
 export default function ChooseRoleScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { setRole, signOut } = useAuth();
 
   const [selectedRole, setSelectedRole] = useState<BaasRole>('customer');
@@ -177,11 +181,9 @@ export default function ChooseRoleScreen() {
       onBack={handleBack}
       header={
         <View style={styles.header}>
-          <Text style={styles.eyebrow}>STEP 1 OF 2</Text>
-          <Text style={styles.heading}>How will you use බාස්?</Text>
-          <Text style={styles.subheading}>
-            Choose your account type so we tailor your experience.
-          </Text>
+          <Text style={styles.eyebrow}>{t('step1Of2')}</Text>
+          <Text style={styles.heading}>{t('howWillYouUse')}</Text>
+          <Text style={styles.subheading}>{t('chooseRoleSub')}</Text>
         </View>
       }>
       <View style={styles.cardsStack}>
@@ -203,7 +205,7 @@ export default function ChooseRoleScreen() {
           </View>
         ) : null}
         <Button
-          label="Continue"
+          label={t('continue')}
           onPress={handleContinue}
           loading={saving}
         />

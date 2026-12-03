@@ -5,7 +5,6 @@ import { useSignUp } from '@clerk/expo';
 import Animated, {
   Easing,
   FadeIn,
-  FadeOut,
   LinearTransition,
 } from 'react-native-reanimated';
 import { Check, Circle, Lock, Mail } from 'lucide-react-native';
@@ -14,11 +13,12 @@ import { BaasLogo } from '@/components/ui/BaasLogo';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { StatusBanner } from '@/components/ui/StatusBanner';
-import { TermsModal } from '@/components/ui/TermsModal';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 import { classifyClerkError } from '@/utils/clerkErrors';
 import {
   getPasswordChecklist,
+  sanitizeTextInput,
   validateEmail,
   validatePassword,
 } from '@/utils/validation';
@@ -31,7 +31,7 @@ function RuleRow({ passed, label }: { passed: boolean; label: string }) {
           <Check size={11} color={Colors.textInverse} strokeWidth={3} />
         </View>
       ) : (
-        <Circle size={15} color={Colors.textTertiary} strokeWidth={1.8} />
+        <Circle size={15} color={Colors.textMuted} strokeWidth={1.8} />
       )}
       <Text style={[styles.ruleText, passed && styles.ruleTextPassed]}>{label}</Text>
     </View>
@@ -42,6 +42,7 @@ const SMOOTH_LAYOUT = LinearTransition.duration(160).easing(Easing.out(Easing.cu
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { signUp, fetchStatus } = useSignUp();
 
   const passwordRef = useRef<TextInput>(null);
@@ -50,14 +51,13 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [passwordRulesUnlocked, setPasswordRulesUnlocked] = useState(false);
 
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -69,7 +69,6 @@ export default function SignUpScreen() {
   );
 
   const passwordRules = useMemo(() => getPasswordChecklist(password), [password]);
-  const showRulesDropdown = passwordFocused || password.length > 0;
   const isBusy = submitting || fetchStatus === 'fetching';
 
   const applyClerkError = (err: unknown) => {
@@ -84,13 +83,13 @@ export default function SignUpScreen() {
   };
 
   const handleSignUp = async () => {
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = sanitizeTextInput(email).toLowerCase();
     const nextEmailErr = validateEmail(cleanEmail);
     const nextPasswordErr = validatePassword(password, true);
     const nextConfirmErr = !confirmPassword
-      ? 'Please confirm your password.'
+      ? t('errConfirmNewPassword')
       : confirmPassword !== password
-        ? 'Passwords do not match.'
+        ? t('errPasswordsMismatch')
         : null;
 
     setEmailError(nextEmailErr);
@@ -151,164 +150,148 @@ export default function SignUpScreen() {
   };
 
   return (
-    <>
-      <AuthScaffold
-        showBack
-        showHeaderPattern
-        header={
-          <View style={styles.header}>
-            <BaasLogo size={60} />
-            <Text style={styles.brandWord}>බාස්</Text>
-            <Text style={styles.heading}>Create account</Text>
-            <Text style={styles.subtitle}>Book skilled pros in minutes</Text>
-          </View>
-        }>
-        <Animated.View layout={SMOOTH_LAYOUT} style={styles.fields}>
+    <AuthScaffold
+      showBack
+      showHeaderPattern
+      header={
+        <View style={styles.header}>
+          <BaasLogo size={84} />
+          <Text style={styles.heading}>{t('createAccountHeading')}</Text>
+          <Text style={styles.subtitle}>{t('createAccountSubtitle')}</Text>
+        </View>
+      }>
+      <Animated.View layout={SMOOTH_LAYOUT} style={styles.fields}>
+        <Input
+          label={t('emailLabel')}
+          placeholder={t('emailPlaceholder')}
+          value={email}
+          onChangeText={(text) => {
+            setEmail(text);
+            if (emailError) setEmailError(null);
+            if (formError) setFormError(null);
+          }}
+          error={emailError}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="email"
+          textContentType="emailAddress"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          leftAdornment={<Mail size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+        />
+
+        <Animated.View layout={SMOOTH_LAYOUT}>
           <Input
-            label="Email"
-            value={email}
+            ref={passwordRef}
+            label={t('passwordLabel')}
+            placeholder={t('passwordPlaceholder')}
+            value={password}
+            onFocus={() => setPasswordRulesUnlocked(true)}
+            textContentType="newPassword"
             onChangeText={(text) => {
-              setEmail(text);
-              if (emailError) setEmailError(null);
+              setPassword(text);
+              if (!passwordRulesUnlocked) setPasswordRulesUnlocked(true);
+              if (passwordError) setPasswordError(null);
               if (formError) setFormError(null);
             }}
-            error={emailError}
-            placeholder="you@example.com"
-            keyboardType="email-address"
+            error={passwordError}
+            isPassword
             autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
+            autoComplete="new-password"
             returnKeyType="next"
-            onSubmitEditing={() => passwordRef.current?.focus()}
-            leftAdornment={<Mail size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+            onSubmitEditing={() => confirmRef.current?.focus()}
+            leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
           />
 
-          <Animated.View layout={SMOOTH_LAYOUT}>
-            <Input
-              ref={passwordRef}
-              label="Password"
-              value={password}
-              onFocus={() => setPasswordFocused(true)}
-              onBlur={() => setPasswordFocused(false)}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (passwordError) setPasswordError(null);
-                if (formError) setFormError(null);
-              }}
-              error={passwordError}
-              placeholder="Create a strong password"
-              isPassword
-              autoCapitalize="none"
-              autoComplete="new-password"
-              returnKeyType="next"
-              onSubmitEditing={() => confirmRef.current?.focus()}
-              leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
-            />
-
-            {showRulesDropdown ? (
-              <Animated.View
-                entering={FadeIn.duration(150)}
-                exiting={FadeOut.duration(100)}
-                layout={SMOOTH_LAYOUT}
-                style={styles.rulesCard}>
-                <RuleRow passed={passwordRules.minLength} label="At least 8 characters" />
-                <RuleRow
-                  passed={passwordRules.hasUppercase}
-                  label="At least 1 uppercase letter (A–Z)"
-                />
-                <RuleRow
-                  passed={passwordRules.hasNumberOrSymbol}
-                  label="At least 1 number or symbol (!@#$...)"
-                />
-              </Animated.View>
-            ) : null}
-          </Animated.View>
-
-          <Animated.View layout={SMOOTH_LAYOUT}>
-            <Input
-              ref={confirmRef}
-              label="Confirm Password"
-              value={confirmPassword}
-              onChangeText={(text) => {
-                setConfirmPassword(text);
-                if (confirmError) setConfirmError(null);
-                if (formError) setFormError(null);
-              }}
-              error={confirmError}
-              placeholder="Re-enter your password"
-              isPassword
-              autoCapitalize="none"
-              autoComplete="new-password"
-              returnKeyType="done"
-              onSubmitEditing={handleSignUp}
-              leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
-            />
-          </Animated.View>
+          {passwordRulesUnlocked ? (
+            <Animated.View
+              entering={FadeIn.duration(160)}
+              layout={SMOOTH_LAYOUT}
+              style={styles.rulesCard}>
+              <RuleRow passed={passwordRules.minLength} label={t('pwRuleLength')} />
+              <RuleRow passed={passwordRules.hasUppercase} label={t('pwRuleUpper')} />
+              <RuleRow passed={passwordRules.hasNumberOrSymbol} label={t('pwRuleNumberSymbol')} />
+            </Animated.View>
+          ) : null}
         </Animated.View>
 
-        <Animated.View layout={SMOOTH_LAYOUT} style={styles.actionsBlock}>
-          {formError ? <StatusBanner message={formError} tone="error" /> : null}
+        <Animated.View layout={SMOOTH_LAYOUT}>
+          <Input
+            ref={confirmRef}
+            label={t('confirmPasswordLabel')}
+            placeholder={t('passwordPlaceholder')}
+            value={confirmPassword}
+            onChangeText={(text) => {
+              setConfirmPassword(text);
+              if (confirmError) setConfirmError(null);
+              if (formError) setFormError(null);
+            }}
+            error={confirmError}
+            isPassword
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            returnKeyType="done"
+            onSubmitEditing={handleSignUp}
+            leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+          />
+        </Animated.View>
+      </Animated.View>
 
-          <Button label="Continue" onPress={handleSignUp} loading={isBusy} />
+      <Animated.View layout={SMOOTH_LAYOUT} style={styles.actionsBlock}>
+        {formError ? <StatusBanner message={formError} tone="error" /> : null}
 
-          <View style={styles.loginRow}>
-            <Text style={styles.footerText}>Already have an account? </Text>
-            <Link href="/(auth)/login" asChild>
-              <Pressable hitSlop={8}>
-                <Text style={styles.footerLink}>Sign In</Text>
-              </Pressable>
-            </Link>
-          </View>
+        <Button label={t('continue')} onPress={handleSignUp} loading={isBusy} />
 
-          <Text style={styles.legalText}>
-            By continuing, you agree to our{' '}
-            <Text style={styles.legalLink} onPress={() => setLegalTab('terms')}>
-              Terms of Service
-            </Text>{' '}
-            and{' '}
-            <Text style={styles.legalLink} onPress={() => setLegalTab('privacy')}>
-              Privacy Policy
-            </Text>
-            .
+        <View style={styles.loginRow}>
+          <Text style={styles.footerText}>{t('alreadyHaveAccount')}</Text>
+          <Link href="/(auth)/login" asChild>
+            <Pressable hitSlop={8}>
+              <Text style={styles.footerLink}>{t('signIn')}</Text>
+            </Pressable>
+          </Link>
+        </View>
+
+        <Text style={styles.legalText}>
+          {t('byContinuing')}
+          <Text
+            style={styles.legalLink}
+            onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}>
+            {t('termsOfService')}
           </Text>
-        </Animated.View>
+          {t('andWord')}
+          <Text
+            style={styles.legalLink}
+            onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}>
+            {t('privacyPolicy')}
+          </Text>
+          .
+        </Text>
+      </Animated.View>
 
-        <View nativeID="clerk-captcha" />
-      </AuthScaffold>
-
-      <TermsModal
-        visible={legalTab !== null}
-        initialTab={legalTab ?? 'terms'}
-        onClose={() => setLegalTab(null)}
-      />
-    </>
+      <View nativeID="clerk-captcha" />
+    </AuthScaffold>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
-    paddingTop: Spacing.xs,
-  },
-  brandWord: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 14,
-    color: Colors.textSecondary,
-    letterSpacing: 0.4,
-    marginTop: Spacing.xs,
+    paddingTop: 2,
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 26,
+    fontSize: 25,
     color: Colors.textPrimary,
     letterSpacing: -0.6,
-    marginTop: Spacing.xs,
+    marginTop: 6,
   },
   subtitle: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
-    marginTop: 4,
+    marginTop: 2,
   },
   fields: {
     gap: Spacing.lg,
@@ -320,7 +303,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.input,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surface,
     gap: 8,
   },
   ruleRow: {
@@ -362,17 +345,19 @@ const styles = StyleSheet.create({
   footerLink: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primaryBright,
   },
   legalText: {
     fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11.5,
+    fontSize: 12,
     color: Colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 18,
+    marginTop: Spacing.xs,
   },
   legalLink: {
     fontFamily: Typography.fonts.bodySemiBold,
-    color: Colors.textPrimary,
+    color: Colors.primary,
+    textDecorationLine: 'underline',
   },
 });

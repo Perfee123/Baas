@@ -8,12 +8,14 @@ import { Button } from '@/components/ui/Button';
 import { OtpInput } from '@/components/ui/OtpInput';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatClerkError } from '@/utils/clerkErrors';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function VerifyOtpScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { signUp, fetchStatus } = useSignUp();
   const params = useLocalSearchParams<{ email?: string }>();
 
@@ -64,7 +66,6 @@ export default function VerifyOtpScreen() {
           const { error: finalizeError } = await signUp.finalize({
             navigate: ({ session }) => {
               if (session?.currentTask) return;
-              // RootNavigator handles the single authoritative redirect to /(auth)/choose-role
             },
           });
 
@@ -84,7 +85,6 @@ export default function VerifyOtpScreen() {
     [signUp]
   );
 
-  // Auto-verify immediately when the user enters the 6th digit
   useEffect(() => {
     if (code.length === 6 && !verifying && lastSubmittedCodeRef.current !== code) {
       lastSubmittedCodeRef.current = code;
@@ -125,17 +125,15 @@ export default function VerifyOtpScreen() {
       header={
         <View style={styles.header}>
           <View style={styles.iconBox}>
-            <ShieldCheck size={26} color={Colors.accent} strokeWidth={2.1} />
+            <ShieldCheck size={24} color={Colors.primaryBright} strokeWidth={2.1} />
           </View>
-          <Text style={styles.heading}>Verification Code</Text>
-          <Text style={styles.subheading}>
-            Enter the 6-digit code sent to your email.
-          </Text>
+          <Text style={styles.heading}>{t('verifyOtpTitle')}</Text>
+          <Text style={styles.subheading}>{t('verifyOtpSubtitle')}</Text>
         </View>
       }>
       <View style={styles.emailPillWrap}>
         <View style={styles.emailPill}>
-          <Mail size={14} color={Colors.accent} strokeWidth={2} />
+          <Mail size={14} color={Colors.primaryBright} strokeWidth={2} />
           <Text style={styles.emailPillText} numberOfLines={1} ellipsizeMode="middle">
             {email || 'your@email.com'}
           </Text>
@@ -165,7 +163,7 @@ export default function VerifyOtpScreen() {
       ) : null}
 
       <View style={styles.resendBlock}>
-        <Text style={styles.resendPrompt}>Didn’t receive the code?</Text>
+        <Text style={styles.resendPrompt}>{t('didntReceiveCode')}</Text>
         <View style={styles.resendActions}>
           <Pressable
             onPress={handleResend}
@@ -179,22 +177,22 @@ export default function VerifyOtpScreen() {
               {resending
                 ? 'Sending...'
                 : secondsLeft > 0
-                  ? `Resend Code (${secondsLeft}s)`
-                  : 'Resend Code'}
+                  ? `${t('resendCode')} (${secondsLeft}s)`
+                  : t('resendCode')}
             </Text>
           </Pressable>
 
           <View style={styles.dot} />
 
           <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Text style={styles.editLink}>Edit Email</Text>
+            <Text style={styles.editLink}>{t('editEmail')}</Text>
           </Pressable>
         </View>
       </View>
 
       <View style={styles.actionWrap}>
         <Button
-          label="Continue"
+          label={t('continue')}
           onPress={() => verifyCode(code)}
           loading={isBusy}
           disabled={code.length < 6}
@@ -207,23 +205,23 @@ export default function VerifyOtpScreen() {
 const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.xs,
   },
   iconBox: {
-    width: 58,
-    height: 58,
+    width: 52,
+    height: 52,
     borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.background,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 26,
+    fontSize: 24,
     color: Colors.textPrimary,
-    marginTop: Spacing.lg,
+    marginTop: Spacing.md,
     letterSpacing: -0.6,
   },
   subheading: {
@@ -231,11 +229,11 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
     textAlign: 'center',
-    marginTop: Spacing.xs,
+    marginTop: 4,
   },
   emailPillWrap: {
     alignItems: 'center',
-    marginBottom: Spacing.xxl,
+    marginBottom: Spacing.xl,
   },
   emailPill: {
     flexDirection: 'row',
@@ -244,15 +242,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: 8,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     maxWidth: '100%',
   },
   emailPillText: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primary,
     flexShrink: 1,
   },
   otpSection: {
@@ -263,7 +261,7 @@ const styles = StyleSheet.create({
   },
   resendBlock: {
     alignItems: 'center',
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
     gap: Spacing.sm,
   },
   resendPrompt: {
@@ -279,10 +277,10 @@ const styles = StyleSheet.create({
   resendLink: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primary,
   },
   resendLinkDisabled: {
-    color: Colors.textTertiary,
+    color: Colors.textMuted,
   },
   dot: {
     width: 4,

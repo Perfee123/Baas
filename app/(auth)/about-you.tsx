@@ -10,17 +10,20 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { Camera, LocateFixed, MapPin, User as UserIcon } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { Button } from '@/components/ui/Button';
+import { HomeMap } from '@/components/ui/HomeMap';
 import { Input } from '@/components/ui/Input';
 import { StatusBanner } from '@/components/ui/StatusBanner';
-import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatClerkError } from '@/utils/clerkErrors';
+import { detectCurrentDeviceLocation, reverseLookupCoordinates } from '@/utils/locationHelper';
 import {
   formatSriLankaLocalInput,
+  sanitizeTextInput,
   toSriLankaE164,
   validateFullName,
   validateSriLankaPhone,
@@ -28,6 +31,7 @@ import {
 
 export default function AboutYouScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const { profile, saveOnboardingProfile } = useAuth();
 
   const phoneRef = useRef<TextInput>(null);
@@ -40,6 +44,10 @@ export default function AboutYouScreen() {
     profile?.phone ? formatSriLankaLocalInput(profile.phone) : ''
   );
   const [homeAddress, setHomeAddress] = useState(profile?.homeAddress ?? '');
+  const [coords, setCoords] = useState({
+    latitude: COLOMBO_REGION.latitude,
+    longitude: COLOMBO_REGION.longitude,
+  });
   const [avatarUri, setAvatarUri] = useState<string | null>(profile?.avatarUrl ?? null);
 
   const [detectingLocation, setDetectingLocation] = useState(false);
@@ -63,7 +71,7 @@ export default function AboutYouScreen() {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        setFormError('Please allow photo library access in Settings to choose a profile picture.');
+        setFormError(t('errPhotoPermission'));
         return;
       }
 
@@ -78,7 +86,7 @@ export default function AboutYouScreen() {
         setAvatarUri(result.assets[0].uri);
       }
     } catch {
-      setFormError('Could not open your photo library right now.');
+      setFormError(t('errOpenPhotoLib'));
     }
   };
 
@@ -89,66 +97,35 @@ export default function AboutYouScreen() {
     setFormError(null);
 
     try {
-      const servicesEnabled = await Location.hasServicesEnabledAsync();
-      if (!servicesEnabled) {
-        setAddressError('Turn on device location services to auto-detect, or enter your address.');
+      const { result, error } = await detectCurrentDeviceLocation();
+      if (error || !result) {
+        setAddressError(error ?? t('errDetectLocationNow'));
         return;
       }
-
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setAddressError('Location permission denied. Enter your address manually.');
-        return;
-      }
-
-      let pos = await Location.getLastKnownPositionAsync();
-      if (!pos) {
-        pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-      }
-
-      const geocoded = await Location.reverseGeocodeAsync({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-      });
-
-      const place = geocoded[0];
-      if (place) {
-        const parts = [
-          place.streetNumber,
-          place.street || place.name,
-          place.district || place.subregion || place.city,
-          place.country || 'Sri Lanka',
-        ].filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx);
-
-        const formatted = parts.join(', ');
-        if (formatted) {
-          setHomeAddress(formatted);
-          setLocationHint('Location detected from your device.');
-          return;
-        }
-      }
-
-      setHomeAddress(
-        `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}, Sri Lanka`
-      );
-      setLocationHint('Coordinates detected — add your street name if needed.');
-    } catch {
-      setAddressError('Unable to detect device location. Please enter your address manually.');
+      setCoords({ latitude: result.latitude, longitude: result.longitude });
+      setHomeAddress(result.address);
+      setLocationHint(result.hint ?? null);
     } finally {
       setDetectingLocation(false);
     }
   };
 
+  const handleSelectMapPin = async (lat: number, lng: number) => {
+    setCoords({ latitude: lat, longitude: lng });
+    setAddressError(null);
+    const resolved = await reverseLookupCoordinates(lat, lng);
+    setHomeAddress(resolved);
+    setLocationHint(t('locationPinUpdated'));
+  };
+
   const handleCompleteSetup = async () => {
-    const cleanName = fullName.trim();
-    const cleanAddress = homeAddress.trim();
+    const cleanName = sanitizeTextInput(fullName);
+    const cleanAddress = sanitizeTextInput(homeAddress);
 
     const nextNameErr = validateFullName(cleanName);
     const nextPhoneErr = validateSriLankaPhone(phoneInput);
     const nextAddressErr =
-      cleanAddress.length < 5 ? 'Please detect or enter your home address.' : null;
+      cleanAddress.length < 5 ? t('errEnterHomeAddress') : null;
 
     setNameError(nextNameErr);
     setPhoneError(nextPhoneErr);
@@ -193,14 +170,12 @@ export default function AboutYouScreen() {
       onBack={handleBack}
       topRight={
         !isEditingExisting ? (
-          <Text style={styles.stepLabel}>STEP 2 OF 2</Text>
+          <Text style={styles.stepLabel}>{t('step2Of2')}</Text>
         ) : undefined
       }>
       <View style={styles.headerBlock}>
-        <Text style={styles.heading}>About You</Text>
-        <Text style={styles.subheading}>
-          Add your photo, phone number, and location so pros can reach you.
-        </Text>
+        <Text style={styles.heading}>{t('aboutYouTitle')}</Text>
+        <Text style={styles.subheading}>{t('aboutYouSubtitle')}</Text>
       </View>
 
       <View style={styles.avatarRow}>
@@ -211,7 +186,7 @@ export default function AboutYouScreen() {
             ) : initials ? (
               <Text style={styles.avatarInitials}>{initials}</Text>
             ) : (
-              <UserIcon size={34} color={Colors.accent} strokeWidth={1.8} />
+              <UserIcon size={34} color={Colors.primaryBright} strokeWidth={1.8} />
             )}
           </View>
           <View style={styles.cameraBadge}>
@@ -219,7 +194,7 @@ export default function AboutYouScreen() {
           </View>
         </Pressable>
         <Text style={styles.photoHint}>
-          {avatarUri ? 'Tap to change photo' : 'Tap to add profile picture'}
+          {avatarUri ? t('tapChangePhoto') : t('tapAddProfilePic')}
         </Text>
       </View>
 
@@ -231,14 +206,14 @@ export default function AboutYouScreen() {
 
       <View style={styles.fields}>
         <Input
-          label="Full Name"
+          label={t('fullNameLabel')}
           value={fullName}
           onChangeText={(text) => {
             setFullName(text);
             if (nameError) setNameError(null);
           }}
           error={nameError}
-          placeholder="e.g. Kavinda Perera"
+          placeholder={t('fullNamePlaceholder')}
           autoCapitalize="words"
           autoComplete="name"
           returnKeyType="next"
@@ -247,15 +222,14 @@ export default function AboutYouScreen() {
 
         <Input
           ref={phoneRef}
-          label="Phone Number"
+          label={t('phoneNumberLabel')}
           value={phoneInput}
           onChangeText={(text) => {
             setPhoneInput(formatSriLankaLocalInput(text));
             if (phoneError) setPhoneError(null);
           }}
           error={phoneError}
-          helperText="Shared only with your assigned worker on job day."
-          placeholder="77 123 4567"
+          placeholder={t('phoneNumberPlaceholder')}
           keyboardType="phone-pad"
           autoComplete="tel"
           maxLength={12}
@@ -269,45 +243,59 @@ export default function AboutYouScreen() {
           }
         />
 
-        <Input
-          ref={addressRef}
-          label="Home Address"
-          value={homeAddress}
-          onChangeText={(text) => {
-            setHomeAddress(text);
-            if (addressError) setAddressError(null);
-            if (locationHint) setLocationHint(null);
-          }}
-          error={addressError}
-          helperText={locationHint ?? undefined}
-          placeholder="42 Dharmapala Mawatha, Colombo 07"
-          autoCapitalize="words"
-          autoComplete="street-address"
-          returnKeyType="done"
-          onSubmitEditing={handleCompleteSetup}
-          leftAdornment={<MapPin size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
-          rightAdornment={
-            <Pressable
-              onPress={handleDetectLocation}
-              disabled={detectingLocation}
-              style={styles.detectButton}
-              hitSlop={6}>
-              {detectingLocation ? (
-                <ActivityIndicator size="small" color={Colors.textInverse} />
-              ) : (
-                <>
-                  <LocateFixed size={13} color={Colors.textInverse} strokeWidth={2.2} />
-                  <Text style={styles.detectButtonText}>Detect</Text>
-                </>
-              )}
-            </Pressable>
-          }
-        />
+        {/* Home Address input + Detect Location button cleanly OUTSIDE the text field + Google Maps pin */}
+        <View style={styles.addressGroup}>
+          <Input
+            ref={addressRef}
+            label={t('homeAddressLabel')}
+            value={homeAddress}
+            onChangeText={(text) => {
+              setHomeAddress(text);
+              if (addressError) setAddressError(null);
+              if (locationHint) setLocationHint(null);
+            }}
+            error={addressError}
+            placeholder={t('homeAddressPlaceholder')}
+            autoCapitalize="words"
+            autoComplete="street-address"
+            returnKeyType="done"
+            onSubmitEditing={handleCompleteSetup}
+            leftAdornment={<MapPin size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
+          />
+
+          <Pressable
+            onPress={handleDetectLocation}
+            disabled={detectingLocation}
+            style={({ pressed }) => [
+              styles.detectBtnExternal,
+              pressed && styles.detectBtnPressed,
+            ]}>
+            {detectingLocation ? (
+              <ActivityIndicator size="small" color={Colors.primaryBright} />
+            ) : (
+              <LocateFixed size={16} color={Colors.primaryBright} strokeWidth={2.2} />
+            )}
+            <Text style={styles.detectBtnText}>
+              {detectingLocation ? t('detecting') : t('detectLocation')}
+            </Text>
+          </Pressable>
+
+          {locationHint ? <Text style={styles.mapHintText}>{locationHint}</Text> : null}
+
+          <HomeMap
+            address={homeAddress || t('homeAddressPlaceholder')}
+            latitude={coords.latitude}
+            longitude={coords.longitude}
+            interactive
+            height={145}
+            onSelectCoordinate={(lat, lng) => void handleSelectMapPin(lat, lng)}
+          />
+        </View>
       </View>
 
       <View style={styles.actionWrap}>
         <Button
-          label={isEditingExisting ? 'Save Changes' : 'Save & Continue'}
+          label={isEditingExisting ? t('saveChanges') : t('saveAndContinue')}
           onPress={handleCompleteSetup}
           loading={saving}
         />
@@ -321,10 +309,10 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
     letterSpacing: 1,
-    color: Colors.textSecondary,
+    color: Colors.primary,
   },
   headerBlock: {
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.lg,
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
@@ -347,12 +335,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   avatarCircle: {
-    width: 100,
-    height: 100,
+    width: 96,
+    height: 96,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -364,7 +352,7 @@ const styles = StyleSheet.create({
   avatarInitials: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: 30,
-    color: Colors.textPrimary,
+    color: Colors.primary,
     letterSpacing: -0.5,
   },
   cameraBadge: {
@@ -374,7 +362,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.primaryBright,
     borderWidth: 2.5,
     borderColor: Colors.background,
     alignItems: 'center',
@@ -409,21 +397,35 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.body,
     color: Colors.textPrimary,
   },
-  detectButton: {
+  addressGroup: {
+    gap: Spacing.sm,
+  },
+  detectBtnExternal: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.accent,
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: Radii.input,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
   },
-  detectButtonText: {
+  detectBtnPressed: {
+    backgroundColor: Colors.accentBorder,
+  },
+  detectBtnText: {
     fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.textInverse,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+  },
+  mapHintText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.micro,
+    color: Colors.textSecondary,
+    marginLeft: 2,
   },
   actionWrap: {
-    marginTop: Spacing.xxl,
+    marginTop: Spacing.xl,
   },
 });

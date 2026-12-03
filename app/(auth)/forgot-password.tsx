@@ -2,12 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSignIn } from '@clerk/expo';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  LinearTransition,
-} from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, LinearTransition } from 'react-native-reanimated';
 import { Check, Circle, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { Button } from '@/components/ui/Button';
@@ -15,9 +10,11 @@ import { Input } from '@/components/ui/Input';
 import { OtpInput } from '@/components/ui/OtpInput';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatClerkError } from '@/utils/clerkErrors';
 import {
   getPasswordChecklist,
+  sanitizeTextInput,
   validateEmail,
   validatePassword,
 } from '@/utils/validation';
@@ -35,7 +32,7 @@ function RuleRow({ passed, label }: { passed: boolean; label: string }) {
           <Check size={11} color={Colors.textInverse} strokeWidth={3} />
         </View>
       ) : (
-        <Circle size={15} color={Colors.textTertiary} strokeWidth={1.8} />
+        <Circle size={15} color={Colors.textMuted} strokeWidth={1.8} />
       )}
       <Text style={[styles.ruleText, passed && styles.ruleTextPassed]}>{label}</Text>
     </View>
@@ -44,6 +41,7 @@ function RuleRow({ passed, label }: { passed: boolean; label: string }) {
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const params = useLocalSearchParams<{ email?: string }>();
   const paramEmail = typeof params.email === 'string' ? params.email.trim().toLowerCase() : '';
 
@@ -57,7 +55,7 @@ export default function ForgotPasswordScreen() {
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [passwordRulesUnlocked, setPasswordRulesUnlocked] = useState(false);
 
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -82,7 +80,6 @@ export default function ForgotPasswordScreen() {
   );
 
   const passwordRules = useMemo(() => getPasswordChecklist(newPassword), [newPassword]);
-  const showRulesDropdown = passwordFocused || newPassword.length > 0;
   const isBusy = submitting || fetchStatus === 'fetching';
 
   useEffect(() => {
@@ -94,7 +91,7 @@ export default function ForgotPasswordScreen() {
   }, [cooldown]);
 
   const handleSendCode = async () => {
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = sanitizeTextInput(email).toLowerCase();
     const err = validateEmail(cleanEmail);
     setEmailError(err);
     setFormError(null);
@@ -175,7 +172,6 @@ export default function ForgotPasswordScreen() {
     [signIn]
   );
 
-  // Auto-verify 6-digit reset code
   useEffect(() => {
     if (
       step === 'verify' &&
@@ -215,9 +211,9 @@ export default function ForgotPasswordScreen() {
   const handleSubmitNewPassword = async () => {
     const nextPasswordErr = validatePassword(newPassword, true);
     const nextConfirmErr = !confirmPassword
-      ? 'Please confirm your new password.'
+      ? t('errConfirmNewPassword')
       : confirmPassword !== newPassword
-        ? 'Passwords do not match.'
+        ? t('errPasswordsMismatch')
         : null;
 
     setPasswordError(nextPasswordErr);
@@ -271,6 +267,22 @@ export default function ForgotPasswordScreen() {
     }
   };
 
+  const legalFooter = (
+    <Text style={styles.legalText}>
+      <Text
+        style={styles.legalLink}
+        onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}>
+        {t('termsOfService')}
+      </Text>
+      {'  •  '}
+      <Text
+        style={styles.legalLink}
+        onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}>
+        {t('privacyPolicy')}
+      </Text>
+    </Text>
+  );
+
   if (step === 'verify') {
     const cleanEmail = email.trim().toLowerCase();
     return (
@@ -281,17 +293,15 @@ export default function ForgotPasswordScreen() {
         header={
           <View style={styles.header}>
             <View style={styles.iconBox}>
-              <ShieldCheck size={26} color={Colors.accent} strokeWidth={2.1} />
+              <ShieldCheck size={24} color={Colors.primaryBright} strokeWidth={2.1} />
             </View>
-            <Text style={styles.heading}>Check your email</Text>
-            <Text style={styles.subheading}>
-              Enter the 6-digit reset code sent to your inbox.
-            </Text>
+            <Text style={styles.heading}>{t('checkYourEmail')}</Text>
+            <Text style={styles.subheading}>{t('verifyOtpSubtitle')}</Text>
           </View>
         }>
         <View style={styles.emailPillWrap}>
           <View style={styles.emailPill}>
-            <Mail size={14} color={Colors.accent} strokeWidth={2} />
+            <Mail size={14} color={Colors.primaryBright} strokeWidth={2} />
             <Text style={styles.emailPillText} numberOfLines={1} ellipsizeMode="middle">
               {cleanEmail}
             </Text>
@@ -321,7 +331,7 @@ export default function ForgotPasswordScreen() {
         ) : null}
 
         <View style={styles.resendBlock}>
-          <Text style={styles.resendPrompt}>Didn’t receive the code?</Text>
+          <Text style={styles.resendPrompt}>{t('didntReceiveCode')}</Text>
           <View style={styles.resendActions}>
             <Pressable
               onPress={handleResend}
@@ -335,26 +345,27 @@ export default function ForgotPasswordScreen() {
                 {resending
                   ? 'Sending...'
                   : cooldown > 0
-                    ? `Resend Code (${cooldown}s)`
-                    : 'Resend Code'}
+                    ? `${t('resendCode')} (${cooldown}s)`
+                    : t('resendCode')}
               </Text>
             </Pressable>
 
             <View style={styles.dot} />
 
             <Pressable onPress={handleBack} hitSlop={8}>
-              <Text style={styles.editLink}>Edit Email</Text>
+              <Text style={styles.editLink}>{t('editEmail')}</Text>
             </Pressable>
           </View>
         </View>
 
         <View style={styles.actionWrap}>
           <Button
-            label="Continue"
+            label={t('continue')}
             onPress={() => handleVerifyCode(code)}
             loading={isBusy}
             disabled={code.length < 6}
           />
+          {legalFooter}
         </View>
       </AuthScaffold>
     );
@@ -369,28 +380,27 @@ export default function ForgotPasswordScreen() {
         header={
           <View style={styles.header}>
             <View style={styles.iconBox}>
-              <Lock size={24} color={Colors.accent} strokeWidth={2.1} />
+              <Lock size={22} color={Colors.primaryBright} strokeWidth={2.1} />
             </View>
-            <Text style={styles.heading}>Set new password</Text>
-            <Text style={styles.subheading}>
-              Choose a strong password for your බාස් account.
-            </Text>
+            <Text style={styles.heading}>{t('setNewPasswordTitle')}</Text>
+            <Text style={styles.subheading}>{t('setNewPasswordSubtitle')}</Text>
           </View>
         }>
         <Animated.View layout={SMOOTH_LAYOUT} style={styles.fields}>
           <Animated.View layout={SMOOTH_LAYOUT}>
             <Input
-              label="New Password"
+              label={t('newPasswordLabel')}
+              placeholder={t('passwordPlaceholder')}
               value={newPassword}
-              onFocus={() => setPasswordFocused(true)}
-              onBlur={() => setPasswordFocused(false)}
+              onFocus={() => setPasswordRulesUnlocked(true)}
+              textContentType="newPassword"
               onChangeText={(text) => {
                 setNewPassword(text);
+                if (!passwordRulesUnlocked) setPasswordRulesUnlocked(true);
                 if (passwordError) setPasswordError(null);
                 if (formError) setFormError(null);
               }}
               error={passwordError}
-              placeholder="Create a strong password"
               isPassword
               autoCapitalize="none"
               autoComplete="new-password"
@@ -399,28 +409,22 @@ export default function ForgotPasswordScreen() {
               leftAdornment={<Lock size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
             />
 
-            {showRulesDropdown ? (
+            {passwordRulesUnlocked ? (
               <Animated.View
                 entering={FadeIn.duration(150)}
-                exiting={FadeOut.duration(100)}
                 layout={SMOOTH_LAYOUT}
                 style={styles.rulesCard}>
-                <RuleRow passed={passwordRules.minLength} label="At least 8 characters" />
-                <RuleRow
-                  passed={passwordRules.hasUppercase}
-                  label="At least 1 uppercase letter (A–Z)"
-                />
-                <RuleRow
-                  passed={passwordRules.hasNumberOrSymbol}
-                  label="At least 1 number or symbol (!@#$...)"
-                />
+                <RuleRow passed={passwordRules.minLength} label={t('pwRuleLength')} />
+                <RuleRow passed={passwordRules.hasUppercase} label={t('pwRuleUpper')} />
+                <RuleRow passed={passwordRules.hasNumberOrSymbol} label={t('pwRuleNumberSymbol')} />
               </Animated.View>
             ) : null}
           </Animated.View>
 
           <Input
             ref={confirmRef}
-            label="Confirm New Password"
+            label={t('confirmNewPasswordLabel')}
+            placeholder={t('passwordPlaceholder')}
             value={confirmPassword}
             onChangeText={(text) => {
               setConfirmPassword(text);
@@ -428,7 +432,6 @@ export default function ForgotPasswordScreen() {
               if (formError) setFormError(null);
             }}
             error={confirmError}
-            placeholder="Re-enter your new password"
             isPassword
             autoCapitalize="none"
             autoComplete="new-password"
@@ -445,10 +448,11 @@ export default function ForgotPasswordScreen() {
             </View>
           ) : null}
           <Button
-            label="Reset Password"
+            label={t('resetPasswordBtn')}
             onPress={handleSubmitNewPassword}
             loading={isBusy}
           />
+          {legalFooter}
         </Animated.View>
       </AuthScaffold>
     );
@@ -462,16 +466,15 @@ export default function ForgotPasswordScreen() {
       header={
         <View style={styles.header}>
           <View style={styles.iconBox}>
-            <KeyRound size={24} color={Colors.accent} strokeWidth={2.1} />
+            <KeyRound size={22} color={Colors.primaryBright} strokeWidth={2.1} />
           </View>
-          <Text style={styles.heading}>Reset password</Text>
-          <Text style={styles.subheading}>
-            Enter your email and we’ll send a 6-digit verification code.
-          </Text>
+          <Text style={styles.heading}>{t('resetPasswordTitle')}</Text>
+          <Text style={styles.subheading}>{t('resetPasswordSubtitle')}</Text>
         </View>
       }>
       <Input
-        label="Email"
+        label={t('emailLabel')}
+        placeholder={t('emailPlaceholder')}
         value={email}
         onChangeText={(text) => {
           setEmail(text);
@@ -479,11 +482,11 @@ export default function ForgotPasswordScreen() {
           if (formError) setFormError(null);
         }}
         error={emailError}
-        placeholder="you@example.com"
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="email"
+        textContentType="emailAddress"
         returnKeyType="done"
         onSubmitEditing={handleSendCode}
         leftAdornment={<Mail size={18} color={Colors.textSecondary} strokeWidth={1.9} />}
@@ -496,10 +499,11 @@ export default function ForgotPasswordScreen() {
           </View>
         ) : null}
         <Button
-          label="Send Reset Code"
+          label={t('sendResetCode')}
           onPress={handleSendCode}
           loading={isBusy}
         />
+        {legalFooter}
       </View>
     </AuthScaffold>
   );
@@ -508,21 +512,21 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.xs,
   },
   iconBox: {
-    width: 58,
-    height: 58,
+    width: 52,
+    height: 52,
     borderRadius: Radii.card,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.background,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h1,
+    fontSize: 24,
     color: Colors.textPrimary,
     marginTop: Spacing.md,
     letterSpacing: -0.6,
@@ -532,7 +536,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.callout,
     color: Colors.textSecondary,
     textAlign: 'center',
-    marginTop: Spacing.xs,
+    marginTop: 4,
     maxWidth: 300,
   },
   emailPillWrap: {
@@ -546,15 +550,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: 8,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surfaceTint,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
     maxWidth: '100%',
   },
   emailPillText: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primary,
     flexShrink: 1,
   },
   otpSection: {
@@ -573,7 +577,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.input,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surface,
     gap: 8,
   },
   ruleRow: {
@@ -600,7 +604,7 @@ const styles = StyleSheet.create({
   },
   resendBlock: {
     alignItems: 'center',
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
     gap: Spacing.sm,
   },
   resendPrompt: {
@@ -616,10 +620,10 @@ const styles = StyleSheet.create({
   resendLink: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
+    color: Colors.primary,
   },
   resendLinkDisabled: {
-    color: Colors.textTertiary,
+    color: Colors.textMuted,
   },
   dot: {
     width: 4,
@@ -633,6 +637,19 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   actionWrap: {
-    marginTop: Spacing.xxl,
+    marginTop: Spacing.xl,
+    gap: Spacing.md,
+  },
+  legalText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: Spacing.xs,
+  },
+  legalLink: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    color: Colors.primary,
+    textDecorationLine: 'underline',
   },
 });
