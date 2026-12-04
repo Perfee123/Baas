@@ -24,7 +24,7 @@ export default function AuthLayout() {
 
   const allowUnauth = !isSignedIn || !authSettled || transitioningFromUnauth;
   const allowChooseRole = Boolean(
-    isSignedIn && authSettled && !profile?.onboardingCompleted
+    isSignedIn && authSettled && (!profile?.onboardingCompleted || profile.role === 'customer')
   );
   const allowAboutYou = Boolean(
     isSignedIn && authSettled && profile?.roleSelected

@@ -104,7 +104,7 @@ export default function WorkerReviewsScreen() {
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('reviews')
+          .from('worker_directory_reviews')
           .select('id, rating, comment, created_at')
           .eq('worker_id', worker.id)
           .order('created_at', { ascending: false })

@@ -118,35 +118,53 @@ export async function setLanguage(language: AppLanguage): Promise<void> {
   await AsyncStorage.setItem(LANGUAGE_KEY, language);
 }
 
-export async function getSavedCards(): Promise<SavedCard[]> {
-  return readJson(CARDS_KEY, DEFAULT_CARDS);
+export function accountStorageKey(profileId: string, key: string): string {
+  return `baas.account.${profileId}.${key}`;
 }
 
-export async function saveSavedCards(cards: SavedCard[]): Promise<void> {
-  await AsyncStorage.setItem(CARDS_KEY, JSON.stringify(cards));
+export async function saveGigCheckoutDraft<T>(profileId: string, payload: T): Promise<string> {
+  const id = Date.now().toString(36);
+  await AsyncStorage.setItem(accountStorageKey(profileId, 'gigCheckoutDraft'), JSON.stringify({ id, payload }));
+  return id;
 }
 
-export async function getSavedAddresses(): Promise<SavedAddress[]> {
-  return readJson(ADDRESSES_KEY, DEFAULT_ADDRESSES);
+export async function getGigCheckoutDraft<T>(profileId: string, id: string): Promise<T | null> {
+  const draft = await readJson<{ id: string; payload: T } | null>(
+    accountStorageKey(profileId, 'gigCheckoutDraft'),
+    null
+  );
+  return draft?.id === id ? draft.payload : null;
 }
 
-export async function saveSavedAddresses(addresses: SavedAddress[]): Promise<void> {
-  await AsyncStorage.setItem(ADDRESSES_KEY, JSON.stringify(addresses));
+export async function getSavedCards(profileId: string): Promise<SavedCard[]> {
+  return readJson(accountStorageKey(profileId, CARDS_KEY), DEFAULT_CARDS);
 }
 
-export async function getActiveAddressId(): Promise<string> {
-  const val = await AsyncStorage.getItem(ACTIVE_ADDRESS_ID_KEY);
+export async function saveSavedCards(profileId: string, cards: SavedCard[]): Promise<void> {
+  await AsyncStorage.setItem(accountStorageKey(profileId, CARDS_KEY), JSON.stringify(cards));
+}
+
+export async function getSavedAddresses(profileId: string): Promise<SavedAddress[]> {
+  return readJson(accountStorageKey(profileId, ADDRESSES_KEY), DEFAULT_ADDRESSES);
+}
+
+export async function saveSavedAddresses(profileId: string, addresses: SavedAddress[]): Promise<void> {
+  await AsyncStorage.setItem(accountStorageKey(profileId, ADDRESSES_KEY), JSON.stringify(addresses));
+}
+
+export async function getActiveAddressId(profileId: string): Promise<string> {
+  const val = await AsyncStorage.getItem(accountStorageKey(profileId, ACTIVE_ADDRESS_ID_KEY));
   return val || DEFAULT_ADDRESSES[0].id;
 }
 
-export async function saveActiveAddressId(id: string): Promise<void> {
-  await AsyncStorage.setItem(ACTIVE_ADDRESS_ID_KEY, id);
+export async function saveActiveAddressId(profileId: string, id: string): Promise<void> {
+  await AsyncStorage.setItem(accountStorageKey(profileId, ACTIVE_ADDRESS_ID_KEY), id);
 }
 
-export async function getRecentContactIds(): Promise<string[]> {
-  return readJson(RECENT_CONTACTS_KEY, []);
+export async function getRecentContactIds(profileId: string): Promise<string[]> {
+  return readJson(accountStorageKey(profileId, RECENT_CONTACTS_KEY), []);
 }
 
-export async function saveRecentContactIds(ids: string[]): Promise<void> {
-  await AsyncStorage.setItem(RECENT_CONTACTS_KEY, JSON.stringify(ids));
+export async function saveRecentContactIds(profileId: string, ids: string[]): Promise<void> {
+  await AsyncStorage.setItem(accountStorageKey(profileId, RECENT_CONTACTS_KEY), JSON.stringify(ids));
 }

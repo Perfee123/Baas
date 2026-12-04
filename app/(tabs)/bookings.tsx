@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { DirectBookingList } from '@/components/marketplace/DirectBookingList';
 import {
   ActivityIndicator,
   Alert,
@@ -262,6 +263,8 @@ export default function BookingsScreen() {
             ]}
           />
         </View>
+
+        {segment !== 'gigs' ? <DirectBookingList list={segment === 'completed' ? 'closed' : 'active'} /> : null}
 
         {/* Section Count Summary + Completed Declined/Cancelled Toggle */}
         <View style={styles.sectionSummaryBar}>

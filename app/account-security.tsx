@@ -116,7 +116,6 @@ export default function AccountSecurityScreen() {
         phone: toSriLankaE164(phoneInput),
         homeAddress: activeAddress.line || profile?.homeAddress || 'Colombo 07',
         avatarUri: profile?.avatarUrl ?? null,
-        role: profile?.role ?? 'customer',
       });
       setStatusMsg({
         text: t('accountUpdatedSuccess'),

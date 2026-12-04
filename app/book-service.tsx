@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
+import { randomUUID } from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
@@ -23,7 +24,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Info,
   LocateFixed,
   MapPin,
   Minus,
@@ -32,17 +32,19 @@ import {
   X,
 } from 'lucide-react-native';
 import { LocationSheet } from '@/components/home/LocationSheet';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
 import { HomeMap } from '@/components/ui/HomeMap';
 import { Input } from '@/components/ui/Input';
+import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { createDirectBooking, parseBookingSchedule, uploadIssuePhoto } from '@/lib/directBookings';
 import { supabase } from '@/lib/supabase';
-import type { Worker } from '@/types/database';
+import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
 import { detectCurrentDeviceLocation } from '@/utils/locationHelper';
 import { formatLkr, sanitizeTextInput } from '@/utils/validation';
@@ -79,6 +81,11 @@ function toDayKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function sriLankaCalendarDay() {
+  const inSriLanka = new Date(Date.now() + 330 * 60_000);
+  return new Date(inSriLanka.getUTCFullYear(), inSriLanka.getUTCMonth(), inSriLanka.getUTCDate());
+}
+
 function buildThirtyDays(): DayItem[] {
   const days: DayItem[] = [];
   const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -87,8 +94,7 @@ function buildThirtyDays(): DayItem[] {
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = sriLankaCalendarDay();
   for (let i = 0; i < 30; i += 1) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
@@ -124,12 +130,20 @@ function buildMonthCells(year: number, monthIndex: number) {
 }
 
 export default function BookServiceScreen() {
+  const { workerId } = useLocalSearchParams<{ workerId?: string }>();
+  const { sessionId } = useAuth();
+  return <BookServiceForm key={`${sessionId}:${workerId}`} workerId={workerId} />;
+}
+
+function BookServiceForm({ workerId }: { workerId?: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
-  const params = useLocalSearchParams<{ workerId?: string }>();
-  const { workers, activeAddress, createBooking } = useAppState();
+  const { client, profile } = useAuth();
+  const { workers, activeAddress } = useAppState();
   const scrollRef = useRef<ScrollView>(null);
+  const submission = useRef<{ key: string; signature: string; uploaded: Set<string> } | null>(null);
+  const submittingRef = useRef(false);
 
   const upcomingDays = useMemo(() => buildThirtyDays(), []);
   const selectableDayMap = useMemo(
@@ -155,7 +169,7 @@ export default function BookServiceScreen() {
   }, [upcomingDays]);
 
   const weekendDay = useMemo(() => {
-    const today = new Date();
+    const today = sriLankaCalendarDay();
     for (let i = 1; i < upcomingDays.length; i += 1) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
@@ -167,9 +181,9 @@ export default function BookServiceScreen() {
   }, [upcomingDays]);
 
   const [worker, setWorker] = useState<Worker | null>(
-    () => workers.find((w) => w.id === params.workerId) ?? null
+    () => workers.find((w) => w.id === workerId) ?? null
   );
-  const [loading, setLoading] = useState(!worker && Boolean(params.workerId));
+  const [loading, setLoading] = useState(!worker && Boolean(workerId));
   const [submitting, setSubmitting] = useState(false);
 
   const [monthPageIdx, setMonthPageIdx] = useState(0);
@@ -181,13 +195,13 @@ export default function BookServiceScreen() {
   const [customPeriod, setCustomPeriod] = useState<'AM' | 'PM'>('AM');
 
   const [serviceAddress, setServiceAddress] = useState(activeAddress.line);
+  const [approximateArea, setApproximateArea] = useState('');
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
 
   const [issueDescription, setIssueDescription] = useState('');
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<(ImagePicker.ImagePickerAsset & { id: string })[]>([]);
 
-  const [billingSheetOpen, setBillingSheetOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const issueSectionYRef = useRef(0);
 
@@ -195,7 +209,10 @@ export default function BookServiceScreen() {
   const [dateError, setDateError] = useState<string | null>(null);
   const [timeError, setTimeError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [areaError, setAreaError] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [confirmedThreadId, setConfirmedThreadId] = useState<string | null>(null);
 
@@ -224,11 +241,11 @@ export default function BookServiceScreen() {
   }, [activeAddress.line]);
 
   useEffect(() => {
-    if (worker || !params.workerId) {
+    if (worker || !workerId) {
       setLoading(false);
       return;
     }
-    const foundLocal = workers.find((w) => w.id === params.workerId);
+    const foundLocal = workers.find((w) => w.id === workerId);
     if (foundLocal) {
       setWorker(foundLocal);
       setLoading(false);
@@ -237,9 +254,9 @@ export default function BookServiceScreen() {
 
     let active = true;
     void supabase
-      .from('workers')
-      .select('*, category:service_categories(*)')
-      .eq('id', params.workerId)
+      .from('worker_directory')
+      .select('*')
+      .eq('id', workerId)
       .maybeSingle()
       .then(({ data }) => {
         if (!active) return;
@@ -250,7 +267,7 @@ export default function BookServiceScreen() {
     return () => {
       active = false;
     };
-  }, [params.workerId, worker, workers]);
+  }, [workerId, worker, workers]);
 
   const activeMonth = availableMonths[monthPageIdx] ?? availableMonths[0];
   const monthCells = useMemo(
@@ -315,9 +332,8 @@ export default function BookServiceScreen() {
   const handlePickPhotos = async () => {
     if (photos.length >= 10) return;
     hapticLight();
+    setPhotoError(null);
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return;
       const remaining = 10 - photos.length;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -326,12 +342,12 @@ export default function BookServiceScreen() {
         quality: 0.75,
       });
       if (!result.canceled && result.assets.length > 0) {
-        const uris = result.assets.map((a) => a.uri);
-        setPhotos((prev) => [...prev, ...uris].slice(0, 10));
+        const selected = result.assets.map((asset) => ({ ...asset, id: randomUUID() }));
+        setPhotos((prev) => [...prev, ...selected].slice(0, 10));
         hapticSuccess();
       }
     } catch {
-      // ignore picker error
+      setPhotoError(t('directPhotoFailed'));
     }
   };
 
@@ -341,46 +357,71 @@ export default function BookServiceScreen() {
   };
 
   const handleConfirm = async () => {
+    if (submittingRef.current) return;
     Keyboard.dismiss();
+    setSubmitError(null);
     const nextDateErr = !selectedDay ? t('errSelectDate') : null;
-    const nextTimeErr = !effectiveTime ? t('errSelectTime') : null;
+    const timeParts = /^(\d{2}):(\d{2}) (AM|PM)$/.exec(effectiveTime);
+    const hour = timeParts ? (Number(timeParts[1]) % 12) + (timeParts[3] === 'PM' ? 12 : 0) : 0;
+    const appointment = selectedDay && timeParts
+      ? parseBookingSchedule(selectedDay.key, `${String(hour).padStart(2, '0')}:${timeParts[2]}`)
+      : null;
+    const nextTimeErr = !appointment || Date.parse(appointment) <= Date.now() ? t('directFutureSchedule') : null;
     const cleanAddr = sanitizeTextInput(serviceAddress);
+    const area = sanitizeTextInput(approximateArea);
     const nextLocErr = cleanAddr.length < 5 ? t('errLocationRequired') : null;
+    const nextAreaErr = !area || area.toLocaleLowerCase() === cleanAddr.toLocaleLowerCase() ? t('directAreaRequired') : null;
     const nextDescErr = charCount < 50 ? t('errDescriptionMinWords') : null;
 
     setDateError(nextDateErr);
     setTimeError(nextTimeErr);
     setLocationError(nextLocErr);
+    setAreaError(nextAreaErr);
     setDescriptionError(nextDescErr);
 
-    if (nextDateErr || nextTimeErr || nextLocErr || nextDescErr) {
+    if (nextDateErr || nextTimeErr || nextLocErr || nextAreaErr || nextDescErr) {
       if (nextDateErr || nextTimeErr) {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
-      } else if (nextDescErr) {
+      } else {
         scrollIssueIntoView();
       }
       return;
     }
 
-    if (!worker || !selectedDay) return;
+    if (!worker || !profile) return;
 
     hapticLight();
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      const [{ thread }] = await Promise.all([
-        createBooking({
-          worker,
-          dateLabel: selectedDay.label,
-          timeLabel: effectiveTime,
-          address: cleanAddr,
-          description: sanitizeTextInput(issueDescription),
-          photoUrls: photos,
-        }),
-        new Promise((resolve) => setTimeout(resolve, 850)),
-      ]);
+      const brief = sanitizeTextInput(issueDescription);
+      const signature = JSON.stringify([worker.id, brief, area, cleanAddr, appointment, photos.map((photo) => photo.id)]);
+      if (submission.current?.signature !== signature) {
+        submission.current = { signature, key: randomUUID(), uploaded: new Set() };
+      }
+      const attempt = submission.current;
+      const issuePhotos: string[] = [];
+      for (const photo of photos) {
+        const path = `${profile.id}/${attempt.key}/${photo.id}.jpg`;
+        try {
+          if (!attempt.uploaded.has(path)) await uploadIssuePhoto(client, path, photo);
+          attempt.uploaded.add(path);
+        } catch {
+          setSubmitError(t('directPhotoFailed'));
+          return;
+        }
+        issuePhotos.push(path);
+      }
+      const id = await createDirectBooking(client, {
+        request_id: attempt.key, target_worker: worker.id, brief, approximate_area: area,
+        exact_address: cleanAddr, appointment, issue_photos: issuePhotos,
+      });
       hapticSuccess();
-      setConfirmedThreadId(thread.id);
+      setConfirmedThreadId(id);
+    } catch {
+      setSubmitError(t('directCreateFailed'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -389,6 +430,15 @@ export default function BookServiceScreen() {
     return (
       <View style={[styles.loadingScreen, { paddingTop: insets.top }]}>
         <ConstructionLoader message={t('loadingText')} />
+      </View>
+    );
+  }
+
+  if (!worker) {
+    return (
+      <View style={[styles.unavailable, { paddingTop: insets.top + Spacing.xl }]}>
+        <StatusBanner message={t('directWorkerUnavailable')} tone="info" />
+        <Button label={t('back')} variant="outline" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} />
       </View>
     );
   }
@@ -413,8 +463,7 @@ export default function BookServiceScreen() {
         </View>
         <Text style={styles.confirmedTitle}>{t('bookingRequested')}</Text>
         <Text style={styles.confirmedSubtitle}>
-          {worker.full_name} has received your request for {selectedDay.label} at {effectiveTime}.
-          Discuss parts or arrival details directly in Chat.
+          {t('directRequestSubmitted')}
         </Text>
 
         <Card surface="secondary" radius="lg" padding="lg" style={styles.summaryCard}>
@@ -449,7 +498,7 @@ export default function BookServiceScreen() {
           <Button
             label={t('openChat')}
             onPress={() =>
-              router.replace({ pathname: '/chat/[id]', params: { id: confirmedThreadId } })
+              router.replace({ pathname: '/chat/[id]', params: { id: confirmedThreadId, direct: '1' } })
             }
           />
           <Button
@@ -462,7 +511,7 @@ export default function BookServiceScreen() {
     );
   }
 
-  const rateFormatted = worker ? formatLkr(Number(worker.hourly_rate_lkr)) : 'LKR 2,000';
+  const rateFormatted = formatLkr(Number(worker.hourly_rate_lkr));
   const todayKey = upcomingDays[0].key;
   const tomorrowKey = upcomingDays[1]?.key;
 
@@ -495,6 +544,7 @@ export default function BookServiceScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
+          <StatusBanner message={submitError} />
           {/* Worker Summary Card */}
           {worker ? (
             <View style={styles.workerCard}>
@@ -832,6 +882,10 @@ export default function BookServiceScreen() {
                 <Text style={styles.inlineErrorText}>{locationError}</Text>
               </View>
             ) : null}
+            <Input label={t('directArea')} placeholder={t('directAreaExample')}
+              value={approximateArea} maxLength={120} error={areaError}
+              helperText={t('directAreaPrivacy')}
+              onChangeText={(value) => { setApproximateArea(value); setAreaError(null); }} />
           </View>
 
           {/* 4. Issue Description (scrolls into view above keyboard when focused) */}
@@ -869,6 +923,8 @@ export default function BookServiceScreen() {
                 }
               }}
               placeholder={t('issuePlaceholder')}
+              helperText={t('directSharedDetails')}
+              maxLength={4000}
               multiline
               numberOfLines={4}
               error={descriptionError}
@@ -883,9 +939,9 @@ export default function BookServiceScreen() {
             </View>
 
             <View style={styles.photoGrid}>
-              {photos.map((uri, idx) => (
-                <View key={`${uri}-${idx}`} style={styles.photoSlot}>
-                  <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" />
+              {photos.map((photo, idx) => (
+                <View key={photo.id} style={styles.photoSlot}>
+                  <Image source={{ uri: photo.uri }} style={styles.photoThumb} contentFit="cover" />
                   <Pressable
                     onPress={() => handleRemovePhoto(idx)}
                     style={styles.removePhotoBtn}
@@ -902,96 +958,33 @@ export default function BookServiceScreen() {
                 </Pressable>
               ) : null}
             </View>
+            <StatusBanner message={photoError} />
           </View>
 
           {/* 6. Service Details Card */}
           <View style={styles.serviceDetailsCard}>
             <View style={styles.sdHeader}>
               <Text style={styles.sdTitle}>{t('serviceDetailsTitle')}</Text>
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setBillingSheetOpen(true);
-                }}
-                style={styles.infoIconBtn}
-                hitSlop={8}>
-                <Info size={16} color={Colors.primary} strokeWidth={2.2} />
-              </Pressable>
             </View>
 
             <View style={styles.sdRow}>
               <Text style={styles.sdKey}>{t('hourlyRateLabel')}:</Text>
               <Text style={styles.sdVal}>{rateFormatted}</Text>
             </View>
-            <View style={styles.sdRow}>
-              <Text style={styles.sdKey}>{t('estimatedDurationLabel')}:</Text>
-              <Text style={styles.sdVal}>{t('oneHourHalfPartial')}</Text>
-            </View>
-            <View style={styles.sdDivider} />
-            <View style={styles.sdRow}>
-              <Text style={styles.sdTotalKey}>{t('totalOneHourLabel')}:</Text>
-              <Text style={styles.sdTotalVal}>{rateFormatted}</Text>
-            </View>
           </View>
 
-          {/* Confirm CTA */}
           <Pressable
             onPress={() => void handleConfirm()}
             disabled={submitting}
             style={styles.confirmFullBtn}>
-            <Text style={styles.confirmFullBtnText}>{t('confirmBooking')}</Text>
+            <Text style={styles.confirmFullBtnText}>{t('directSendRequest')}</Text>
             <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />
           </Pressable>
           <Text style={styles.totalHintFooter}>
-            {t('totalEstimatedFooter')}: {rateFormatted} • {t('payActualHoursWorked')}
+            {t('directQuoteBeforeDeposit')}
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
-
-      {/* Billing Explanation Dropup Sheet */}
-      <BottomSheetModal
-        visible={billingSheetOpen}
-        onClose={() => setBillingSheetOpen(false)}>
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>{t('billingModalTitle')}</Text>
-          <Pressable
-            onPress={() => setBillingSheetOpen(false)}
-            style={styles.sheetCloseBtn}
-            hitSlop={8}>
-            <X size={18} color={Colors.textPrimary} />
-          </Pressable>
-        </View>
-
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.sheetBody}>
-          <View style={styles.ruleItem}>
-            <View style={styles.ruleDot} />
-            <View style={styles.ruleCopy}>
-              <Text style={styles.ruleTitle}>{t('billingRule1Title')}</Text>
-              <Text style={styles.ruleDesc}>{t('billingRule1Desc')}</Text>
-            </View>
-          </View>
-
-          <View style={styles.ruleItem}>
-            <View style={styles.ruleDot} />
-            <View style={styles.ruleCopy}>
-              <Text style={styles.ruleTitle}>{t('billingRule2Title')}</Text>
-              <Text style={styles.ruleDesc}>{t('billingRule2Desc')}</Text>
-            </View>
-          </View>
-
-          <View style={styles.ruleItem}>
-            <View style={styles.ruleDot} />
-            <View style={styles.ruleCopy}>
-              <Text style={styles.ruleTitle}>{t('billingRule3Title')}</Text>
-              <Text style={styles.ruleDesc}>{t('billingRule3Desc')}</Text>
-            </View>
-          </View>
-
-          <Button label={t('close')} onPress={() => setBillingSheetOpen(false)} />
-        </ScrollView>
-      </BottomSheetModal>
 
       <LocationSheet
         visible={locationSheetOpen}
@@ -1002,6 +995,12 @@ export default function BookServiceScreen() {
 }
 
 const styles = StyleSheet.create({
+  unavailable: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.xl,
+    gap: Spacing.lg,
+  },
   root: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -1563,14 +1562,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.callout,
     color: Colors.textPrimary,
   },
-  infoIconBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   sdRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1590,21 +1581,6 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.caption,
     color: Colors.textPrimary,
-  },
-  sdDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: 4,
-  },
-  sdTotalKey: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-  },
-  sdTotalVal: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 16,
-    color: Colors.primaryBright,
   },
   confirmFullBtn: {
     flexDirection: 'row',
@@ -1688,21 +1664,6 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: Spacing.md,
   },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  sheetTitle: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h3,
-    color: Colors.textPrimary,
-  },
   sheetCloseBtn: {
     width: 36,
     height: 36,
@@ -1712,36 +1673,5 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  sheetBody: {
-    padding: Spacing.xl,
-    gap: Spacing.lg,
-  },
-  ruleItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.md,
-  },
-  ruleDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.primaryBright,
-    marginTop: 5,
-  },
-  ruleCopy: {
-    flex: 1,
-    gap: 3,
-  },
-  ruleTitle: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.body,
-    color: Colors.textPrimary,
-  },
-  ruleDesc: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
-    lineHeight: 20,
   },
 });

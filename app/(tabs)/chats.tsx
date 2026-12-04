@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { DirectBookingList } from '@/components/marketplace/DirectBookingList';
 import {
   ActivityIndicator,
   Pressable,
@@ -432,6 +433,7 @@ export default function ChatsScreen() {
             ]}
           />
         </View>
+        <DirectBookingList list={segment === 'completed' ? 'closed' : 'active'} chat search={query} />
 
         {segment === 'active' && liveThreads.length > 0 ? (
           liveThreads.length > 1 ? (

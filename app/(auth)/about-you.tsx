@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, LocateFixed, MapPin, User as UserIcon } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
+import { WorkerRegistrationForm } from '@/components/auth/WorkerRegistrationForm';
 import { Button } from '@/components/ui/Button';
 import { HomeMap } from '@/components/ui/HomeMap';
 import { Input } from '@/components/ui/Input';
@@ -30,6 +31,14 @@ import {
 } from '@/utils/validation';
 
 export default function AboutYouScreen() {
+  const { profile, sessionId } = useAuth();
+  const router = useRouter();
+  if (profile?.role === 'worker') return <WorkerRegistrationForm key={sessionId}
+    onBack={() => router.replace('/(auth)/choose-role')} />;
+  return <CustomerAboutYou />;
+}
+
+function CustomerAboutYou() {
   const router = useRouter();
   const { t } = useLanguage();
   const { profile, saveOnboardingProfile } = useAuth();
@@ -141,7 +150,6 @@ export default function AboutYouScreen() {
         phone: toSriLankaE164(phoneInput),
         homeAddress: cleanAddress,
         avatarUri,
-        role: profile?.role ?? 'customer',
       });
 
       if (isEditingExisting && router.canGoBack()) {

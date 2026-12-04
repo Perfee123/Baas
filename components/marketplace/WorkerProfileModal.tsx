@@ -35,7 +35,7 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
-import type { Worker } from '@/types/database';
+import type { DirectoryWorker as Worker } from '@/types/database';
 import { formatLkr } from '@/utils/validation';
 
 export function useResolvedWorker(rawId?: string | string[]) {
@@ -63,8 +63,8 @@ export function useResolvedWorker(rawId?: string | string[]) {
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
+          .from('worker_directory')
+          .select('*')
           .eq('id', targetId)
           .maybeSingle();
         if (!active) return;
@@ -183,7 +183,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('reviews')
+          .from('worker_directory_reviews')
           .select('id, rating, comment, created_at')
           .eq('worker_id', worker.id)
           .order('created_at', { ascending: false })

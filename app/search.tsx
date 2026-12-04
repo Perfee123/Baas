@@ -33,6 +33,8 @@ import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { accountStorageKey } from '@/lib/customerPrefs';
 
 type SortOption = 'rating' | 'distance' | 'rate';
 
@@ -55,6 +57,8 @@ export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { language, t } = useLanguage();
+  const { profile } = useAuth();
+  const recentSearchesKey = accountStorageKey(profile?.id ?? 'guest', RECENT_SEARCHES_KEY);
   const params = useLocalSearchParams<{ category?: string; preset?: string }>();
   const { categories, workers, marketplaceLoading, marketplaceError, refreshMarketplace } =
     useAppState();
@@ -72,7 +76,7 @@ export default function SearchScreen() {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(RECENT_SEARCHES_KEY).then((raw) => {
+    void AsyncStorage.getItem(recentSearchesKey).then((raw) => {
       if (!active) return;
       if (raw !== null) {
         try {
@@ -89,12 +93,12 @@ export default function SearchScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [recentSearchesKey]);
 
   useEffect(() => {
     if (!recentLoaded) return;
-    void AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches));
-  }, [recentLoaded, recentSearches]);
+    void AsyncStorage.setItem(recentSearchesKey, JSON.stringify(recentSearches));
+  }, [recentLoaded, recentSearches, recentSearchesKey]);
 
   const openWorkerProfile = (workerId: string) => {
     router.push({ pathname: '/worker/[id]', params: { id: workerId } });

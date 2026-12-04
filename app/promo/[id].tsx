@@ -41,6 +41,8 @@ import {
 } from 'lucide-react-native';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { accountStorageKey } from '@/lib/customerPrefs';
 import { formatLkr } from '@/utils/validation';
 
 const SAVED_PROMO_KEY = 'baas.savedPromoCode.v1';
@@ -131,6 +133,8 @@ export default function PromoDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
+  const { profile } = useAuth();
+  const promoStorageKey = accountStorageKey(profile?.id ?? 'guest', SAVED_PROMO_KEY);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [selectedId, setSelectedId] = useState<string>(
     id && PROMO_CATALOG[id] ? id : 'promo-1'
@@ -185,7 +189,7 @@ export default function PromoDetailScreen() {
       }
     }
     try {
-      await AsyncStorage.setItem(SAVED_PROMO_KEY, promo.code);
+      await AsyncStorage.setItem(promoStorageKey, promo.code);
     } catch {
       // ignore storage errors
     }
@@ -204,7 +208,7 @@ export default function PromoDetailScreen() {
 
   const handleBookNow = async () => {
     try {
-      await AsyncStorage.setItem(SAVED_PROMO_KEY, promo.code);
+      await AsyncStorage.setItem(promoStorageKey, promo.code);
     } catch {
       // ignore
     }

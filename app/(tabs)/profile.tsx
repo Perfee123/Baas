@@ -30,6 +30,7 @@ import {
   Shield,
   Trash2,
   User as UserIcon,
+  Wrench,
   X,
 } from 'lucide-react-native';
 import { LocationSheet } from '@/components/home/LocationSheet';
@@ -268,6 +269,21 @@ export default function ProfileScreen() {
           {/* Account Settings */}
           <Text style={styles.sectionEyebrow}>{t('accountSettings')}</Text>
           <Card surface="primary" radius="lg" padding="none" style={styles.groupCard}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/(auth)/choose-role')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={styles.menuIconBox}>
+                <Wrench size={18} color={Colors.primary} strokeWidth={1.9} />
+              </View>
+              <View style={styles.menuCopy}>
+                <Text style={styles.menuLabel}>{t(profile?.hasWorkerOnboarding ? 'resumeWorkerAccount' : 'enrollWorkerAccount')}</Text>
+              </View>
+              <ChevronRight size={17} color={Colors.textMuted} />
+            </Pressable>
+
+            <View style={styles.divider} />
+
             <Pressable
               onPress={openAccountSecurity}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>

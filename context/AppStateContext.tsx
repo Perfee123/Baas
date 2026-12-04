@@ -4,6 +4,7 @@ import {
   type AppNotification,
   DEFAULT_ADDRESSES,
   DEFAULT_CARDS,
+  accountStorageKey,
   getActiveAddressId,
   getRecentContactIds,
   getSavedAddresses,
@@ -17,6 +18,7 @@ import {
   type SavedCard,
 } from '@/lib/customerPrefs';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import type {
   ApprovalStatus,
   BookingType,
@@ -24,7 +26,7 @@ import type {
   PaymentMethod,
   PaymentStatus,
   ServiceCategory,
-  Worker,
+  DirectoryWorker as Worker,
 } from '@/types/database';
 
 export interface CustomerJobItem {
@@ -795,6 +797,12 @@ function nowTimeLabel(): string {
 }
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
+  const { profile } = useAuth();
+  const profileId = profile?.id ?? 'guest';
+  return <ScopedAppStateProvider key={profileId} profileId={profileId}>{children}</ScopedAppStateProvider>;
+}
+
+function ScopedAppStateProvider({ children, profileId }: { children: React.ReactNode; profileId: string }) {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [marketplaceLoading, setMarketplaceLoading] = useState(true);
@@ -818,8 +826,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           .eq('is_active', true)
           .order('sort_order', { ascending: true }),
         supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
+          .from('worker_directory')
+          .select('*')
           .eq('is_available', true)
           .order('rating', { ascending: false }),
       ]);
@@ -849,12 +857,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     void refreshMarketplace();
 
     void Promise.all([
-      getSavedAddresses(),
-      getActiveAddressId(),
-      getSavedCards(),
-      getRecentContactIds(),
-      AsyncStorage.getItem(JOBS_STORAGE_KEY),
-      AsyncStorage.getItem(THREADS_STORAGE_KEY),
+      getSavedAddresses(profileId),
+      getActiveAddressId(profileId),
+      getSavedCards(profileId),
+      getRecentContactIds(profileId),
+      AsyncStorage.getItem(accountStorageKey(profileId, JOBS_STORAGE_KEY)),
+      AsyncStorage.getItem(accountStorageKey(profileId, THREADS_STORAGE_KEY)),
     ])
       .then(([addrs, activeId, cards, recentIds, rawJobs, rawThreads]) => {
         setSavedAddresses(addrs.length > 0 ? addrs : DEFAULT_ADDRESSES);
@@ -881,21 +889,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         // Keep in-memory defaults if local storage is unavailable
       });
-  }, [refreshMarketplace]);
+  }, [profileId, refreshMarketplace]);
 
   const persistJobs = useCallback((next: CustomerJobItem[]) => {
     setJobs(next);
-    void AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify(next)).catch(() => {
+    void AsyncStorage.setItem(accountStorageKey(profileId, JOBS_STORAGE_KEY), JSON.stringify(next)).catch(() => {
       // Non-fatal persistence error
     });
-  }, []);
+  }, [profileId]);
 
   const persistThreads = useCallback((next: ChatThreadItem[]) => {
     setThreads(next);
-    void AsyncStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(next)).catch(() => {
+    void AsyncStorage.setItem(accountStorageKey(profileId, THREADS_STORAGE_KEY), JSON.stringify(next)).catch(() => {
       // Non-fatal persistence error
     });
-  }, []);
+  }, [profileId]);
 
   const activeAddress = useMemo(
     () => savedAddresses.find((a) => a.id === activeAddressId) ?? savedAddresses[0] ?? DEFAULT_ADDRESSES[0],
@@ -903,9 +911,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const selectAddress = useCallback(async (id: string) => {
-    await saveActiveAddressId(id);
+    await saveActiveAddressId(profileId, id);
     setActiveAddressId(id);
-  }, []);
+  }, [profileId]);
 
   const addAddress = useCallback(
     async (addr: Omit<SavedAddress, 'id'>) => {
@@ -914,12 +922,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         id: `addr-${Date.now()}`,
       };
       const next = [created, ...savedAddresses];
-      await Promise.all([saveSavedAddresses(next), saveActiveAddressId(created.id)]);
+      await Promise.all([saveSavedAddresses(profileId, next), saveActiveAddressId(profileId, created.id)]);
       setSavedAddresses(next);
       setActiveAddressId(created.id);
       return created;
     },
-    [savedAddresses]
+    [profileId, savedAddresses]
   );
 
   const removeAddress = useCallback(
@@ -928,14 +936,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         throw new Error('At least one saved address is required.');
       }
       const next = savedAddresses.filter((a) => a.id !== id);
-      await saveSavedAddresses(next);
+      await saveSavedAddresses(profileId, next);
       setSavedAddresses(next);
       if (activeAddressId === id && next[0]) {
-        await saveActiveAddressId(next[0].id);
+        await saveActiveAddressId(profileId, next[0].id);
         setActiveAddressId(next[0].id);
       }
     },
-    [activeAddressId, savedAddresses]
+    [activeAddressId, profileId, savedAddresses]
   );
 
   const addCard = useCallback(
@@ -956,10 +964,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         makeDefault || savedCards.length === 0
           ? [created, ...normalizedExisting]
           : [...normalizedExisting, created];
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
 
   const updateCard = useCallback(
@@ -968,19 +976,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (c.id === id) return { ...c, ...patch };
         return patch.isDefault ? { ...c, isDefault: false } : c;
       });
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
 
   const removeCard = useCallback(
     async (id: string) => {
       const next = savedCards.filter((c) => c.id !== id);
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
 
   const markAllNotificationsRead = useCallback(() => {
@@ -999,9 +1007,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async (workerId: string) => {
       const next = [workerId, ...recentContactIds.filter((id) => id !== workerId)].slice(0, 8);
       setRecentContactIds(next);
-      await saveRecentContactIds(next);
+      await saveRecentContactIds(profileId, next);
     },
-    [recentContactIds]
+    [profileId, recentContactIds]
   );
 
   const recentWorkers = useMemo(() => {

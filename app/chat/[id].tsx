@@ -33,9 +33,12 @@ import { Button } from '@/components/ui/Button';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
-import type { Worker } from '@/types/database';
+import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess, hapticWarning } from '@/utils/haptics';
 import { formatLkr } from '@/utils/validation';
+
+import { DirectBookingChat } from '@/components/marketplace/DirectBookingChat';
+import { useAuth } from '@/context/AuthContext';
 
 const REPORT_REASONS = [
   'reportReasonBehavior',
@@ -45,6 +48,13 @@ const REPORT_REASONS = [
 ] as const;
 
 export default function FullScreenChatPage() {
+  const { id, direct } = useLocalSearchParams<{ id?: string; direct?: string }>();
+  const { profile } = useAuth();
+  if (direct === '1' || profile?.role === 'worker') return <DirectBookingChat id={id ?? ''} />;
+  return <DemoChatPage />;
+}
+
+function DemoChatPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();

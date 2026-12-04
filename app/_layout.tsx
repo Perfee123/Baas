@@ -27,6 +27,8 @@ import 'react-native-reanimated';
 
 import { ModalPortalProvider } from '@/components/ui/BottomSheetModal';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
+import { Button } from '@/components/ui/Button';
+import { StatusBanner } from '@/components/ui/StatusBanner';
 import {
   NetworkProvider,
   OfflineBanner,
@@ -34,7 +36,7 @@ import {
   RootErrorBoundary,
   useNetworkStatus,
 } from '@/components/ui/NetworkStatus';
-import { Colors } from '@/constants/theme';
+import { Colors, Spacing } from '@/constants/theme';
 import { AppStateProvider } from '@/context/AppStateContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
@@ -62,7 +64,7 @@ const BaasLightTheme = {
 };
 
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
-  const { isLoading, isProfileLoading, isSignedIn, profile } = useAuth();
+  const { isLoading, isProfileLoading, isSignedIn, profile, profileLoadFailed, canRetryProfile, retryProfile, signOut } = useAuth();
   const { isOffline, isChecking, checkNow } = useNetworkStatus();
   const { t } = useLanguage();
   const segments = useSegments();
@@ -75,14 +77,17 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const segsKey = (segments as string[]).join('/');
 
   const isAuthSettled = !isLoading && (!isSignedIn || (!isProfileLoading && Boolean(profile)));
-  const isFullyOnboarded = Boolean(isSignedIn && profile?.onboardingCompleted);
+  const isCustomer = profile?.role === 'customer';
+  const isWorker = profile?.role === 'worker';
+  const isWorkerReady = Boolean(isSignedIn && isWorker && profile.roleSelected && profile.onboardingCompleted);
+  const isFullyOnboarded = Boolean(isSignedIn && isCustomer && profile.roleSelected && profile.onboardingCompleted);
 
   // Keep native splash visible until fonts and initial auth state settle;
   // reveal OfflineFallbackScreen immediately if offline on boot, or ConstructionLoader after 900ms.
   useEffect(() => {
     if (!fontsReady || splashHiddenRef.current) return;
 
-    if ((!isLoading && isNavigationReady) || (isLoading && isOffline)) {
+    if (!isLoading || isOffline) {
       const frame = requestAnimationFrame(() => {
         if (!splashHiddenRef.current) {
           splashHiddenRef.current = true;
@@ -101,10 +106,10 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
       }, 900);
       return () => clearTimeout(fallbackTimer);
     }
-  }, [fontsReady, isLoading, isNavigationReady, isOffline]);
+  }, [fontsReady, isLoading, isOffline]);
 
   useEffect(() => {
-    if (!isNavigationReady || !isAuthSettled) return;
+    if (!isNavigationReady || !isAuthSettled || (isSignedIn && !isCustomer && !isWorker)) return;
 
     const segs = segsKey ? segsKey.split('/') : [];
     const inAuthGroup = segs[0] === '(auth)';
@@ -130,8 +135,8 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
       ) {
         target = '/(auth)/about-you';
       }
-    } else if (inAuthGroup && authScreen !== 'about-you') {
-      target = '/(tabs)';
+    } else if (inAuthGroup && (isWorkerReady || (authScreen !== 'about-you' && authScreen !== 'choose-role'))) {
+      target = isWorkerReady ? '/(worker)' : '/(tabs)';
     }
 
     if (target) {
@@ -143,9 +148,9 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     } else {
       lastRedirectRef.current = null;
     }
-  }, [isAuthSettled, isNavigationReady, isSignedIn, profile, router, segsKey]);
+  }, [isAuthSettled, isCustomer, isNavigationReady, isSignedIn, isWorker, isWorkerReady, profile, router, segsKey]);
 
-  if (isLoading) {
+  if (isLoading || isProfileLoading) {
     if (isOffline) {
       return (
         <OfflineFallbackScreen
@@ -161,9 +166,22 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     );
   }
 
+  if (profileLoadFailed || (isSignedIn && !isCustomer && !isWorker)) {
+    return (
+      <View style={styles.profileError}>
+        <StatusBanner
+          message={t(profileLoadFailed ? 'authRefreshProfileError' : 'roleUnderMaintenance')}
+          tone="error"
+        />
+        {canRetryProfile ? <Button label={t('retry')} onPress={retryProfile} /> : null}
+        <Button label={t('logOut')} onPress={() => void signOut().catch(() => {})} />
+      </View>
+    );
+  }
+
   return (
     <Stack
-      initialRouteName={isFullyOnboarded ? '(tabs)' : '(auth)'}
+      initialRouteName={isWorkerReady ? '(worker)' : isFullyOnboarded ? '(tabs)' : '(auth)'}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.background },
@@ -205,14 +223,6 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
         <Stack.Screen
-          name="booking-detail"
-          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
-        />
-        <Stack.Screen
-          name="chat/[id]"
-          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
-        />
-        <Stack.Screen
           name="checkout"
           options={{ headerShown: false, animation: 'slide_from_bottom', animationDuration: 170 }}
         />
@@ -228,6 +238,13 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
           name="add-card"
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
+      </Stack.Protected>
+      <Stack.Protected guard={isWorkerReady}>
+        <Stack.Screen name="(worker)" options={{ animation: 'fade' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={isFullyOnboarded || isWorkerReady}>
+        <Stack.Screen name="booking-detail" />
+        <Stack.Screen name="chat/[id]" />
       </Stack.Protected>
       <Stack.Screen
         name="(auth)"
@@ -285,6 +302,13 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  profileError: {
+    flex: 1,
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
   flex: {
     flex: 1,
     backgroundColor: Colors.background,
