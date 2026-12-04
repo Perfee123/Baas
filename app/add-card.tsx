@@ -17,12 +17,16 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   ArrowLeft,
+  CheckCircle2,
   CreditCard,
+  KeyRound,
   Lock,
   ShieldCheck,
   Tag,
   User as UserIcon,
+  X,
 } from 'lucide-react-native';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
@@ -87,6 +91,7 @@ export default function AddCardScreen() {
   const [cvcError, setCvcError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [securitySheetOpen, setSecuritySheetOpen] = useState(false);
 
   const rawDigits = useMemo(() => cardNumber.replace(/\D/g, ''), [cardNumber]);
   const inferredBrand = useMemo(() => detectCardBrand(rawDigits), [rawDigits]);
@@ -181,9 +186,14 @@ export default function AddCardScreen() {
           <ArrowLeft size={20} color={Colors.textPrimary} strokeWidth={2} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('addPaymentCardTitle')}</Text>
-        <View style={styles.headerBadge}>
+        <Pressable
+          onPress={() => setSecuritySheetOpen(true)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Card security and encryption details"
+          style={({ pressed }) => [styles.headerBadge, pressed && { opacity: 0.78 }]}>
           <Lock size={17} color={Colors.primaryBright} strokeWidth={2} />
-        </View>
+        </Pressable>
       </View>
 
       <KeyboardAvoidingView
@@ -202,32 +212,33 @@ export default function AddCardScreen() {
             <Svg
               width="100%"
               height="100%"
-              viewBox="0 0 340 194"
+              viewBox="0 0 340 206"
               preserveAspectRatio="none"
               style={StyleSheet.absoluteFill}>
               <Defs>
                 <LinearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
                   <Stop
                     offset="0%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#1E293B' : '#1E3A8A'}
+                    stopColor={inferredBrand === 'Mastercard' ? '#0F172A' : '#172554'}
                   />
                   <Stop
-                    offset="58%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#0F172A' : '#1E40AF'}
+                    offset="55%"
+                    stopColor={inferredBrand === 'Mastercard' ? '#1E293B' : '#1E40AF'}
                   />
                   <Stop
                     offset="100%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#1D4ED8' : '#2563EB'}
+                    stopColor={inferredBrand === 'Mastercard' ? '#334155' : '#2563EB'}
                   />
                 </LinearGradient>
               </Defs>
-              <Rect x="0" y="0" width="340" height="194" rx="22" fill="url(#cardGrad)" />
-              <Circle cx="304" cy="28" r="78" fill="rgba(255,255,255,0.08)" />
-              <Circle cx="42" cy="176" r="64" fill="rgba(255,255,255,0.06)" />
+              <Rect x="0" y="0" width="340" height="206" rx="20" fill="url(#cardGrad)" />
+              <Circle cx="308" cy="24" r="88" fill="rgba(255,255,255,0.07)" />
+              <Circle cx="32" cy="184" r="68" fill="rgba(255,255,255,0.05)" />
             </Svg>
 
             <View style={styles.cardTopRow}>
               <View style={styles.chipBox}>
+                <View style={styles.chipLineH} />
                 <View style={styles.chipInner} />
               </View>
               <View style={styles.cardTopRight}>
@@ -236,15 +247,22 @@ export default function AddCardScreen() {
                     <Text style={styles.previewDefaultText}>{t('defaultUpper')}</Text>
                   </View>
                 )}
-                <Text style={styles.previewBrand}>
-                  {inferredBrand === 'Mastercard' ? 'MASTERCARD' : 'VISA'}
-                </Text>
+                {inferredBrand === 'Mastercard' ? (
+                  <View style={styles.mcCircles}>
+                    <View style={[styles.mcDot, { backgroundColor: '#EB001B' }]} />
+                    <View style={[styles.mcDot, { backgroundColor: '#F79E1B', marginLeft: -8 }]} />
+                  </View>
+                ) : (
+                  <Text style={styles.previewBrand}>VISA</Text>
+                )}
               </View>
             </View>
 
-            <Text style={styles.previewNumber} numberOfLines={1} adjustsFontSizeToFit>
-              {previewNumber}
-            </Text>
+            <View style={styles.cardNumberWrap}>
+              <Text style={styles.previewNumber} numberOfLines={1} adjustsFontSizeToFit>
+                {previewNumber}
+              </Text>
+            </View>
 
             <View style={styles.cardBottomRow}>
               <View style={styles.cardHolderCol}>
@@ -391,10 +409,12 @@ export default function AddCardScreen() {
             </Card>
           </Animated.View>
 
-          <View style={styles.securityNoteRow}>
-            <ShieldCheck size={16} color={Colors.success} strokeWidth={2} />
+          <Pressable
+            onPress={() => setSecuritySheetOpen(true)}
+            style={({ pressed }) => [styles.securityNoteRow, pressed && { opacity: 0.78 }]}>
+            <ShieldCheck size={16} color={Colors.success} strokeWidth={2.2} />
             <Text style={styles.securityNoteText}>{t('cardSecurityNote')}</Text>
-          </View>
+          </Pressable>
 
           <Button
             label={t('saveCardBtn')}
@@ -405,6 +425,69 @@ export default function AddCardScreen() {
           />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <BottomSheetModal
+        visible={securitySheetOpen}
+        onClose={() => setSecuritySheetOpen(false)}>
+        <View style={styles.sheetHeader}>
+          <View style={styles.sheetTitleRow}>
+            <View style={styles.sheetLockBadge}>
+              <ShieldCheck size={18} color={Colors.success} strokeWidth={2.2} />
+            </View>
+            <Text style={styles.sheetTitle}>Bank-Grade Encryption</Text>
+          </View>
+          <Pressable
+            onPress={() => setSecuritySheetOpen(false)}
+            hitSlop={8}
+            style={styles.sheetCloseBtn}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <View style={styles.sheetBody}>
+          <View style={styles.secFeatureRow}>
+            <View style={styles.secFeatureIcon}>
+              <Lock size={17} color={Colors.primaryBright} />
+            </View>
+            <View style={styles.secFeatureCopy}>
+              <Text style={styles.secFeatureTitle}>256-Bit TLS & AES-256 Encryption</Text>
+              <Text style={styles.secFeatureSub}>
+                Your card details are encrypted in transit and tokenized before storage.
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.secFeatureRow}>
+            <View style={styles.secFeatureIcon}>
+              <KeyRound size={17} color={Colors.primaryBright} />
+            </View>
+            <View style={styles.secFeatureCopy}>
+              <Text style={styles.secFeatureTitle}>CVV Never Stored</Text>
+              <Text style={styles.secFeatureSub}>
+                We never store your 3- or 4-digit security code on your device or our servers.
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.secFeatureRow}>
+            <View style={styles.secFeatureIcon}>
+              <CheckCircle2 size={17} color={Colors.success} />
+            </View>
+            <View style={styles.secFeatureCopy}>
+              <Text style={styles.secFeatureTitle}>PCI-DSS Level 1 Compliant</Text>
+              <Text style={styles.secFeatureSub}>
+                Only the last 4 digits and expiry are kept for quick checkout. Remove anytime.
+              </Text>
+            </View>
+          </View>
+
+          <Button
+            label="Got it"
+            onPress={() => setSecuritySheetOpen(false)}
+            style={styles.sheetDoneBtn}
+          />
+        </View>
+      </BottomSheetModal>
     </View>
   );
 }
@@ -464,12 +547,19 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.xl,
   },
   previewWrap: {
-    height: 194,
-    borderRadius: 22,
-    padding: Spacing.xl,
+    minHeight: 204,
+    borderRadius: 20,
+    padding: 22,
     justifyContent: 'space-between',
     overflow: 'hidden',
     marginBottom: Spacing.xl,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    shadowColor: '#0B1324',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 6,
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -477,29 +567,48 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   chipBox: {
-    width: 40,
-    height: 28,
+    width: 44,
+    height: 30,
     borderRadius: 7,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: 'rgba(253, 224, 71, 0.25)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.34)',
+    borderColor: 'rgba(253, 224, 71, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  chipLineH: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(253, 224, 71, 0.38)',
   },
   chipInner: {
     width: 22,
-    height: 14,
-    borderRadius: 3,
+    height: 16,
+    borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.45)',
+    borderColor: 'rgba(253, 224, 71, 0.55)',
   },
   cardTopRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  mcCircles: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  mcDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    opacity: 0.92,
+  },
   previewDefaultPill: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: Radii.pill,
     backgroundColor: 'rgba(255,255,255,0.18)',
@@ -512,21 +621,26 @@ const styles = StyleSheet.create({
   },
   previewBrand: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 15,
-    letterSpacing: 1,
+    fontSize: 18,
+    fontStyle: 'italic',
+    letterSpacing: 1.2,
     color: Colors.textInverse,
+  },
+  cardNumberWrap: {
+    paddingVertical: Spacing.md,
   },
   previewNumber: {
     fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: 20,
-    letterSpacing: 1.5,
+    fontSize: 19,
+    letterSpacing: 1.6,
     color: Colors.textInverse,
+    fontVariant: ['tabular-nums'],
   },
   cardBottomRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: Spacing.md,
+    gap: Spacing.lg,
   },
   cardHolderCol: {
     flex: 1,
@@ -534,6 +648,7 @@ const styles = StyleSheet.create({
   },
   cardExpiryCol: {
     alignItems: 'flex-end',
+    minWidth: 64,
   },
   previewLabel: {
     fontFamily: Typography.fonts.bodyMedium,
@@ -609,16 +724,97 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.sm,
     marginBottom: Spacing.lg,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.successBg,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    alignSelf: 'center',
   },
   securityNoteText: {
     flexShrink: 1,
-    fontFamily: Typography.fonts.bodyRegular,
+    fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
+    color: Colors.success,
     textAlign: 'center',
   },
   saveBtn: {
     marginBottom: Spacing.sm,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  sheetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  sheetLockBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.successBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  sheetCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBody: {
+    padding: Spacing.xl,
+    gap: Spacing.lg,
+  },
+  secFeatureRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  secFeatureIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secFeatureCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  secFeatureTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.body,
+    color: Colors.textPrimary,
+  },
+  secFeatureSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    lineHeight: 19,
+  },
+  sheetDoneBtn: {
+    marginTop: Spacing.xs,
   },
 });

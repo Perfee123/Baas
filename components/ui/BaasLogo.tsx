@@ -12,16 +12,17 @@ interface BaasLogoProps {
  */
 export function BaasLogo({ size = 84 }: BaasLogoProps) {
   const glowSize = Math.round(size * 1.45);
-  const logoHeight = Math.round(size * 0.62);
+  const logoSize = Math.round(size * 0.72);
+  const wrapHeight = Math.max(logoSize + 16, 68);
 
   return (
     <View
-      style={[styles.wrap, { width: glowSize, height: Math.max(logoHeight + 16, 68) }]}
+      style={[styles.wrap, { width: glowSize, height: wrapHeight }]}
       accessible
       accessibilityLabel="බාස් logo">
       <Svg
         width={glowSize}
-        height={Math.max(logoHeight + 16, 68)}
+        height={wrapHeight}
         viewBox="0 0 140 90"
         style={StyleSheet.absoluteFill}
         pointerEvents="none">
@@ -35,15 +36,22 @@ export function BaasLogo({ size = 84 }: BaasLogoProps) {
         <Rect x="0" y="0" width="140" height="90" fill="url(#logoGlow)" />
       </Svg>
 
-      <Image
-        source={require('../../assets/images/baas-logo.jpg')}
+      <View
         style={{
-          width: size,
-          height: logoHeight,
-          borderRadius: 16,
-        }}
-        resizeMode="contain"
-      />
+          width: logoSize,
+          height: logoSize,
+          borderRadius: Math.round(logoSize * 0.26),
+          overflow: 'hidden',
+        }}>
+        <Image
+          source={require('../../assets/images/baas-logo.jpg')}
+          style={{
+            width: '100%',
+            height: '100%',
+          }}
+          resizeMode="cover"
+        />
+      </View>
     </View>
   );
 }

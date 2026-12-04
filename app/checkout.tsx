@@ -62,30 +62,34 @@ interface ActivePromoItem {
   badge: string;
   title: string;
   label: string;
+  minSpendLkr: number;
   calcDiscount: (sub: number) => number;
 }
 
 const ACTIVE_PROMOS: ActivePromoItem[] = [
   {
-    code: 'CLEAN30',
-    badge: '30% OFF',
-    title: 'Up to LKR 800 off plumbing & cleaning',
-    label: 'CLEAN30 (30% off up to LKR 800)',
-    calcDiscount: (s) => Math.min(800, Math.round(s * 0.3)),
+    code: 'SPEND800',
+    badge: 'LKR 200 OFF',
+    title: 'Spend LKR 800+ on any service',
+    label: 'SPEND800 (LKR 200 off orders 800+)',
+    minSpendLkr: 800,
+    calcDiscount: () => 200,
   },
   {
-    code: 'COOL500',
+    code: 'SAVE500',
     badge: 'LKR 500 OFF',
-    title: 'Instant discount on AC & cooling',
-    label: 'COOL500 (LKR 500 off)',
+    title: 'Spend LKR 2,500+ on any booking',
+    label: 'SAVE500 (LKR 500 off orders 2,500+)',
+    minSpendLkr: 2500,
     calcDiscount: () => 500,
   },
   {
-    code: 'SAFEPRO',
-    badge: 'LKR 400 OFF',
-    title: 'Electrical safety audit credit',
-    label: 'SAFEPRO (LKR 400 off)',
-    calcDiscount: () => 400,
+    code: 'BAAS30',
+    badge: '30% OFF',
+    title: 'Spend LKR 3,500+ (up to LKR 800 off)',
+    label: 'BAAS30 (30% off orders 3,500+)',
+    minSpendLkr: 3500,
+    calcDiscount: (s) => Math.min(800, Math.round(s * 0.3)),
   },
 ];
 
@@ -219,7 +223,8 @@ export default function CheckoutScreen() {
   const promoDiscount = useMemo(() => {
     if (!appliedPromoCode) return 0;
     const rule = PROMO_MAP[appliedPromoCode];
-    return rule ? Math.min(subtotal, rule.calcDiscount(subtotal)) : 0;
+    if (!rule || subtotal < rule.minSpendLkr) return 0;
+    return Math.min(subtotal, rule.calcDiscount(subtotal));
   }, [appliedPromoCode, subtotal]);
 
   const taxableBase = Math.max(0, subtotal - promoDiscount);
@@ -236,6 +241,14 @@ export default function CheckoutScreen() {
     const rule = PROMO_MAP[code];
     if (!rule) {
       setPromoFeedback({ text: t('promoInvalidError'), isError: true });
+      return;
+    }
+    if (subtotal < rule.minSpendLkr) {
+      setAppliedPromoCode(null);
+      setPromoFeedback({
+        text: `Minimum spend of ${formatLkr(rule.minSpendLkr)} required for ${rule.code}.`,
+        isError: true,
+      });
       return;
     }
     hapticSuccess();

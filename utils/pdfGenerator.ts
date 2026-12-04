@@ -127,25 +127,34 @@ export function buildInvoicePdfHtml(input: InvoicePdfInput): string {
             background: #FFFFFF;
           }
           .header {
-            background: linear-gradient(135deg, #1E40AF, #2563EB);
+            background-color: #1E40AF;
             color: #FFFFFF;
             padding: 22px 24px;
-            border-radius: 16px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 16px;
+            border-radius: 14px;
+            width: 100%;
+          }
+          .headerTable {
+            width: 100%;
+            border-collapse: collapse;
+            border: none;
+          }
+          .headerTable td {
+            border: none;
+            padding: 0;
+            vertical-align: top;
           }
           .brand {
             font-size: 22px;
             font-weight: 800;
             letter-spacing: -0.4px;
+            color: #FFFFFF;
           }
           .sub {
             font-size: 11px;
-            opacity: 0.88;
+            opacity: 0.9;
             letter-spacing: 0.9px;
             margin-top: 4px;
+            color: #DBEAFE;
           }
           .docBadge {
             text-align: right;
@@ -153,6 +162,7 @@ export function buildInvoicePdfHtml(input: InvoicePdfInput): string {
           .docId {
             font-size: 15px;
             font-weight: 700;
+            color: #FFFFFF;
           }
           .statusPill {
             display: inline-block;
@@ -163,16 +173,22 @@ export function buildInvoicePdfHtml(input: InvoicePdfInput): string {
             font-size: 11px;
             font-weight: 700;
             letter-spacing: 0.5px;
+            color: #FFFFFF;
           }
-          .metaGrid {
+          .metaTable {
             margin-top: 18px;
-            padding: 16px;
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 12px 10px;
             border-radius: 14px;
             border: 1px solid #E2E8F0;
             background: #F8FAFC;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px 18px;
+          }
+          .metaTable td {
+            border: none;
+            padding: 4px 6px;
+            vertical-align: top;
+            width: 50%;
           }
           .metaLabel {
             font-size: 10px;
@@ -257,66 +273,78 @@ export function buildInvoicePdfHtml(input: InvoicePdfInput): string {
       </head>
       <body>
         <div class="header">
-          <div>
-            <div class="brand">BAAS (බාස්)</div>
-            <div class="sub">${escapeHtml(docHeading)}</div>
-          </div>
-          <div class="docBadge">
-            <div class="docId">${escapeHtml(input.documentId)}</div>
-            ${
-              input.paymentStatusLabel
-                ? `<div class="statusPill">${escapeHtml(input.paymentStatusLabel)}</div>`
-                : ''
-            }
-          </div>
+          <table class="headerTable">
+            <tr>
+              <td>
+                <div class="brand">BAAS (බාස්)</div>
+                <div class="sub">${escapeHtml(docHeading)}</div>
+              </td>
+              <td class="docBadge">
+                <div class="docId">${escapeHtml(input.documentId)}</div>
+                ${
+                  input.paymentStatusLabel
+                    ? `<div class="statusPill">${escapeHtml(input.paymentStatusLabel)}</div>`
+                    : ''
+                }
+              </td>
+            </tr>
+          </table>
         </div>
 
-        <div class="metaGrid">
-          <div>
-            <div class="metaLabel">Service</div>
-            <div class="metaVal">${escapeHtml(input.title)}</div>
-          </div>
-          <div>
-            <div class="metaLabel">Issued Date</div>
-            <div class="metaVal">${escapeHtml(input.scheduledLabel || issueDate)}</div>
-          </div>
+        <table class="metaTable">
+          <tr>
+            <td>
+              <div class="metaLabel">Service</div>
+              <div class="metaVal">${escapeHtml(input.title)}</div>
+            </td>
+            <td>
+              <div class="metaLabel">Issued Date</div>
+              <div class="metaVal">${escapeHtml(input.scheduledLabel || issueDate)}</div>
+            </td>
+          </tr>
           ${
-            input.workerName
-              ? `<div>
-                  <div class="metaLabel">Professional</div>
-                  <div class="metaVal">${escapeHtml(input.workerName)}${
-                    input.workerRole ? ` (${escapeHtml(input.workerRole)})` : ''
-                  }</div>
-                </div>`
-              : ''
-          }
-          ${
-            input.paymentMethodLabel
-              ? `<div>
-                  <div class="metaLabel">Payment Method</div>
-                  <div class="metaVal">${escapeHtml(input.paymentMethodLabel)}</div>
-                </div>`
+            input.workerName || input.paymentMethodLabel
+              ? `<tr>
+                  <td>${
+                    input.workerName
+                      ? `<div class="metaLabel">Professional</div>
+                         <div class="metaVal">${escapeHtml(input.workerName)}${
+                           input.workerRole ? ` (${escapeHtml(input.workerRole)})` : ''
+                         }</div>`
+                      : ''
+                  }</td>
+                  <td>${
+                    input.paymentMethodLabel
+                      ? `<div class="metaLabel">Payment Method</div>
+                         <div class="metaVal">${escapeHtml(input.paymentMethodLabel)}</div>`
+                      : ''
+                  }</td>
+                </tr>`
               : ''
           }
           ${
             input.address
-              ? `<div style="grid-column: 1 / -1;">
-                  <div class="metaLabel">Service Address</div>
-                  <div class="metaVal">${escapeHtml(input.address)}</div>
-                </div>`
+              ? `<tr>
+                  <td colspan="2">
+                    <div class="metaLabel">Service Address</div>
+                    <div class="metaVal">${escapeHtml(input.address)}</div>
+                  </td>
+                </tr>`
               : ''
           }
           ${
             input.customerName || input.customerEmail
-              ? `<div style="grid-column: 1 / -1;">
-                  <div class="metaLabel">Customer</div>
-                  <div class="metaVal">${escapeHtml(
-                    [input.customerName, input.customerEmail].filter(Boolean).join(' • ')
-                  )}</div>
-                </div>`
+              ? `<tr>
+                  <td colspan="2">
+                    <div class="metaLabel">Customer</div>
+                    <div class="metaVal">${escapeHtml(
+                      [input.customerName, input.customerEmail].filter(Boolean).join(' • ')
+                    )}</div>
+                  </td>
+                </tr>`
               : ''
           }
-        </div>
+        </table>
 
         <div class="sectionTitle">Itemized Breakdown</div>
         <table>
@@ -505,8 +533,8 @@ export async function generateAndSharePdf(input: InvoicePdfInput): Promise<PdfRe
     }
   }
 
+  const html = buildInvoicePdfHtml(input);
   try {
-    const html = buildInvoicePdfHtml(input);
     const { uri } = await Print.printToFileAsync({ html });
     const canShare = await Sharing.isAvailableAsync();
     if (canShare) {
@@ -519,10 +547,20 @@ export async function generateAndSharePdf(input: InvoicePdfInput): Promise<PdfRe
       await Print.printAsync({ uri });
     }
     return { uri };
-  } catch (err) {
-    return {
-      error: err instanceof Error ? err.message : 'Could not create or share PDF right now.',
-    };
+  } catch {
+    // Fallback to native print/save-as-PDF sheet when printToFileAsync rejects on Android
+    try {
+      await Print.printAsync({ html });
+      return { downloaded: true };
+    } catch (fallbackErr) {
+      const msg = fallbackErr instanceof Error ? fallbackErr.message : '';
+      if (/cancel/i.test(msg)) {
+        return { downloaded: false };
+      }
+      return {
+        error: 'Could not create or print PDF right now. Please try again.',
+      };
+    }
   }
 }
 

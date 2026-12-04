@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSignUp } from '@clerk/expo';
 import Animated, {
   Easing,
@@ -246,11 +246,17 @@ export default function SignUpScreen() {
 
         <View style={styles.loginRow}>
           <Text style={styles.footerText}>{t('alreadyHaveAccount')}</Text>
-          <Link href="/(auth)/login" asChild>
-            <Pressable hitSlop={8}>
-              <Text style={styles.footerLink}>{t('signIn')}</Text>
-            </Pressable>
-          </Link>
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/(auth)/login');
+              }
+            }}>
+            <Text style={styles.footerLink}>{t('signIn')}</Text>
+          </Pressable>
         </View>
 
         <Text style={styles.legalText}>

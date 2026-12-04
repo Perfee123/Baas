@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -318,6 +319,9 @@ export default function PostGigScreen() {
   }, [categories]);
 
   const scrollRef = useRef<ScrollView>(null);
+  const scrollYRef = useRef(0);
+  const keyboardHeightRef = useRef(0);
+  const focusedInputRef = useRef<TextInput | null>(null);
   const titleInputRef = useRef<TextInput>(null);
   const descInputRef = useRef<TextInput>(null);
   const notesInputRef = useRef<TextInput>(null);
@@ -325,6 +329,7 @@ export default function PostGigScreen() {
   const maxBudgetRef = useRef<TextInput>(null);
   const isKeyboardOpenRef = useRef(false);
   const prevActiveAddressLineRef = useRef(activeAddress.line);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
@@ -380,18 +385,49 @@ export default function PostGigScreen() {
     return () => cancelAnimationFrame(id);
   }, [step]);
 
+  const scrollInputIntoView = useCallback((input: TextInput | null) => {
+    focusedInputRef.current = input;
+    if (!input || !scrollRef.current) return;
+    const kbH = keyboardHeightRef.current;
+    if (kbH <= 0) return;
+    setTimeout(() => {
+      if (!focusedInputRef.current || !scrollRef.current) return;
+      focusedInputRef.current.measureInWindow((_x, y, _w, h) => {
+        const winH = Dimensions.get('window').height;
+        const safeFloor = winH - kbH - 28;
+        const inputBottom = y + h;
+        if (inputBottom > safeFloor) {
+          const delta = inputBottom - safeFloor;
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, scrollYRef.current + delta),
+            animated: true,
+          });
+        }
+      });
+    }, 90);
+  }, []);
+
   // Blur active inputs when soft keyboard is dismissed so re-tapping always reopens keyboard
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => {
+      (e) => {
         isKeyboardOpenRef.current = true;
+        const nextH = e.endCoordinates?.height ?? 280;
+        keyboardHeightRef.current = nextH;
+        setKeyboardHeight(nextH);
+        if (focusedInputRef.current) {
+          scrollInputIntoView(focusedInputRef.current);
+        }
       }
     );
     const hideSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         isKeyboardOpenRef.current = false;
+        keyboardHeightRef.current = 0;
+        setKeyboardHeight(0);
+        focusedInputRef.current = null;
         titleInputRef.current?.blur();
         descInputRef.current?.blur();
         notesInputRef.current?.blur();
@@ -403,7 +439,7 @@ export default function PostGigScreen() {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [scrollInputIntoView]);
 
   useEffect(() => {
     if (!selectedCategoryId && gigCategories.length > 0) {
@@ -785,7 +821,20 @@ export default function PostGigScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
+          onScroll={(e) => {
+            scrollYRef.current = e.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={16}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom: Math.max(
+                insets.bottom + 24,
+                keyboardHeight > 0 ? keyboardHeight + 96 : 24
+              ),
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           {step === 1 ? (
@@ -830,7 +879,10 @@ export default function PostGigScreen() {
                     selectionColor="rgba(37, 99, 235, 0.22)"
                     returnKeyType="next"
                     onSubmitEditing={() => focusInputReliably(descInputRef)}
-                    onFocus={() => setTitleFocused(true)}
+                    onFocus={() => {
+                      setTitleFocused(true);
+                      scrollInputIntoView(titleInputRef.current);
+                    }}
                     onBlur={() => setTitleFocused(false)}
                     style={styles.titleTextInput}
                   />
@@ -879,7 +931,10 @@ export default function PostGigScreen() {
                       const nextH = Math.ceil(e.nativeEvent.contentSize.height) + 18;
                       setDescHeight(Math.min(280, Math.max(104, nextH)));
                     }}
-                    onFocus={() => setDescFocused(true)}
+                    onFocus={() => {
+                      setDescFocused(true);
+                      scrollInputIntoView(descInputRef.current);
+                    }}
                     onBlur={() => setDescFocused(false)}
                     style={[styles.descTextInput, { height: descHeight }]}
                   />
@@ -1079,7 +1134,10 @@ export default function PostGigScreen() {
                           placeholder="3000"
                           placeholderTextColor={Colors.textMuted}
                           keyboardType="number-pad"
-                          onFocus={() => setMinBudgetFocused(true)}
+                          onFocus={() => {
+                            setMinBudgetFocused(true);
+                            scrollInputIntoView(minBudgetRef.current);
+                          }}
                           onBlur={() => setMinBudgetFocused(false)}
                           style={styles.budgetTextInput}
                         />
@@ -1107,7 +1165,10 @@ export default function PostGigScreen() {
                           placeholder="5000"
                           placeholderTextColor={Colors.textMuted}
                           keyboardType="number-pad"
-                          onFocus={() => setMaxBudgetFocused(true)}
+                          onFocus={() => {
+                            setMaxBudgetFocused(true);
+                            scrollInputIntoView(maxBudgetRef.current);
+                          }}
                           onBlur={() => setMaxBudgetFocused(false)}
                           style={styles.budgetTextInput}
                         />
@@ -1197,7 +1258,10 @@ export default function PostGigScreen() {
                       const nextH = Math.ceil(e.nativeEvent.contentSize.height) + 18;
                       setNotesHeight(Math.min(220, Math.max(88, nextH)));
                     }}
-                    onFocus={() => setNotesFocused(true)}
+                    onFocus={() => {
+                      setNotesFocused(true);
+                      scrollInputIntoView(notesInputRef.current);
+                    }}
                     onBlur={() => setNotesFocused(false)}
                     style={[styles.descTextInput, { height: notesHeight }]}
                   />

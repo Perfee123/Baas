@@ -762,6 +762,7 @@ interface AppStateContextValue {
     }
   ) => void;
   toggleGigActive: (gigId: string) => void;
+  deleteGig: (gigId: string) => void;
   cancelBooking: (jobId: string, reason?: string) => void;
   acceptGigOffer: (gigId: string, worker: Worker, quotedLkr: number) => Promise<ChatThreadItem>;
 
@@ -1152,6 +1153,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         j.id === gigId ? { ...j, isGigPaused: !j.isGigPaused } : j
       );
       persistJobs(next);
+    },
+    [jobs, persistJobs]
+  );
+
+  const deleteGig = useCallback(
+    (gigId: string) => {
+      persistJobs(jobs.filter((j) => j.id !== gigId));
     },
     [jobs, persistJobs]
   );
@@ -1555,6 +1563,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       createGig,
       updateGig,
       toggleGigActive,
+      deleteGig,
       cancelBooking,
       acceptGigOffer,
       threads,
@@ -1581,6 +1590,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       createGig,
       updateGig,
       toggleGigActive,
+      deleteGig,
       cancelBooking,
       jobs,
       markAllNotificationsRead,

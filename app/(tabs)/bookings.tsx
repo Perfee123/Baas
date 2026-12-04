@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +31,7 @@ import {
   RotateCcw,
   Star,
   Tag,
+  Trash2,
   Users,
   X,
 } from 'lucide-react-native';
@@ -54,7 +57,7 @@ export default function BookingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
-  const { jobs, workers, threads, submitReview, acceptGigOffer, toggleGigActive } =
+  const { jobs, workers, threads, submitReview, acceptGigOffer, toggleGigActive, deleteGig } =
     useAppState();
 
   const [segment, setSegment] = useState<'active' | 'gigs' | 'completed'>('active');
@@ -159,6 +162,27 @@ export default function BookingsScreen() {
     }, 450);
   };
 
+  const handleDeleteGig = (job: CustomerJobItem) => {
+    hapticLight();
+    const performDelete = () => {
+      deleteGig(job.id);
+      hapticSuccess();
+      setGigFeedback('Gig deleted.');
+    };
+    if (Platform.OS === 'web') {
+      performDelete();
+      return;
+    }
+    Alert.alert(
+      'Delete Gig?',
+      `Are you sure you want to permanently delete "${job.title}"?`,
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: performDelete },
+      ]
+    );
+  };
+
   const handleSaveReview = () => {
     if (!reviewJob) return;
     hapticSuccess();
@@ -241,7 +265,9 @@ export default function BookingsScreen() {
 
         {/* Section Count Summary + Completed Declined/Cancelled Toggle */}
         <View style={styles.sectionSummaryBar}>
-          <Text style={styles.sectionSummaryText}>{sectionSummaryText}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.sectionSummaryText}>
+            {sectionSummaryText}
+          </Text>
 
           {segment === 'completed' ? (
             <Pressable
@@ -258,6 +284,7 @@ export default function BookingsScreen() {
                 color={showCancelledOnly ? Colors.textInverse : Colors.danger}
               />
               <Text
+                numberOfLines={1}
                 style={[
                   styles.cancelledToggleText,
                   showCancelledOnly && styles.cancelledToggleTextActive,
@@ -483,38 +510,51 @@ export default function BookingsScreen() {
                           </Pressable>
                         </View>
 
-                        <Pressable
-                          onPress={() => handleToggleGig(job)}
-                          disabled={isToggling}
-                          style={[
-                            styles.toggleGigBtn,
-                            isPausedGig && styles.toggleGigBtnReactivate,
-                            isToggling && { opacity: 0.7 },
-                          ]}>
-                          {isToggling ? (
-                            <ActivityIndicator
-                              size="small"
-                              color={isPausedGig ? Colors.success : Colors.danger}
-                            />
-                          ) : isPausedGig ? (
-                            <PlayCircle size={15} color={Colors.success} />
-                          ) : (
-                            <PauseCircle size={15} color={Colors.danger} />
-                          )}
-                          <Text
+                        <View style={styles.completedBtns}>
+                          <Pressable
+                            onPress={() => handleToggleGig(job)}
+                            disabled={isToggling}
                             style={[
-                              styles.toggleGigText,
-                              isPausedGig && { color: Colors.success },
+                              styles.toggleGigBtn,
+                              { flex: 1 },
+                              isPausedGig && styles.toggleGigBtnReactivate,
+                              isToggling && { opacity: 0.7 },
                             ]}>
-                            {isToggling
-                              ? isPausedGig
-                                ? t('reactivatingGig')
-                                : t('deactivatingGig')
-                              : isPausedGig
-                                ? t('reactivateGig')
-                                : t('deactivateGig')}
-                          </Text>
-                        </Pressable>
+                            {isToggling ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={isPausedGig ? Colors.success : Colors.danger}
+                              />
+                            ) : isPausedGig ? (
+                              <PlayCircle size={15} color={Colors.success} />
+                            ) : (
+                              <PauseCircle size={15} color={Colors.danger} />
+                            )}
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.toggleGigText,
+                                isPausedGig && { color: Colors.success },
+                              ]}>
+                              {isToggling
+                                ? isPausedGig
+                                  ? t('reactivatingGig')
+                                  : t('deactivatingGig')
+                                : isPausedGig
+                                  ? t('reactivateGig')
+                                  : t('deactivateGig')}
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() => handleDeleteGig(job)}
+                            style={styles.deleteGigBtn}>
+                            <Trash2 size={14} color={Colors.danger} />
+                            <Text numberOfLines={1} style={styles.deleteGigText}>
+                              Delete
+                            </Text>
+                          </Pressable>
+                        </View>
                       </View>
                     ) : null}
 
@@ -1034,16 +1074,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
     gap: Spacing.sm,
     marginBottom: Spacing.lg,
   },
   sectionSummaryText: {
+    flex: 1,
+    flexShrink: 1,
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: 14,
     color: Colors.textSecondary,
   },
   cancelledTogglePill: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -1406,6 +1448,24 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.caption,
     color: Colors.success,
+  },
+  deleteGigBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    backgroundColor: Colors.dangerBg,
+  },
+  deleteGigText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.danger,
   },
   pdfHalfBtn: {
     flex: 1,

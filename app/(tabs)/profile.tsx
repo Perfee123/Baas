@@ -291,11 +291,7 @@ export default function ProfileScreen() {
               </View>
               <View style={styles.menuCopy}>
                 <Text style={styles.menuLabel}>{t('paymentMethods')}</Text>
-                <Text style={styles.menuSub}>
-                  {savedCards[0]
-                    ? `${savedCards[0].brand} •••• ${savedCards[0].last4} (${savedCards.length}/2)`
-                    : t('noCardSaved')}
-                </Text>
+                <Text style={styles.menuSub}>{`${savedCards.length}/2`}</Text>
               </View>
               <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>

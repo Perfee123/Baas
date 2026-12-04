@@ -573,6 +573,9 @@ export default function BookServiceScreen() {
                       onPress={() => handleSelectDay(opt.key)}
                       style={[styles.quickDatePill, active && styles.quickDatePillActive]}>
                       <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
                         style={[
                           styles.quickDateText,
                           active && styles.quickDateTextActive,
@@ -1181,17 +1184,20 @@ const styles = StyleSheet.create({
   },
   quickDateRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.sm,
   },
   quickDatePill: {
     flex: 1,
+    minHeight: 36,
     paddingVertical: 8,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   quickDatePillActive: {
     backgroundColor: Colors.surfaceTint,
@@ -1201,6 +1207,7 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 12,
     color: Colors.textSecondary,
+    textAlign: 'center',
   },
   quickDateTextActive: {
     color: Colors.primary,
@@ -1242,7 +1249,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   calWeekLabel: {
-    width: '14.2857%',
+    width: '14.28%',
     textAlign: 'center',
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
@@ -1254,7 +1261,7 @@ const styles = StyleSheet.create({
     rowGap: 4,
   },
   calCellSlot: {
-    width: '14.2857%',
+    width: '14.28%',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -134,7 +134,7 @@ export default function LoginScreen() {
       showHeaderPattern
       header={
         <View style={styles.header}>
-          <BaasLogo size={96} />
+          <BaasLogo size={84} />
           <Text style={styles.heading}>{t('welcomeBack')}</Text>
           <Text style={styles.subtitle}>{t('signInSubtitle')}</Text>
         </View>
@@ -233,8 +233,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
-    paddingTop: Spacing.xs,
-    paddingBottom: Spacing.xs,
+    paddingTop: 2,
   },
   brandWord: {
     fontFamily: Typography.fonts.headingBold,
@@ -245,10 +244,10 @@ const styles = StyleSheet.create({
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 26,
+    fontSize: 25,
     color: Colors.textPrimary,
     letterSpacing: -0.6,
-    marginTop: 2,
+    marginTop: 6,
   },
   subtitle: {
     fontFamily: Typography.fonts.bodyRegular,

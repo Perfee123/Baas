@@ -22,7 +22,6 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { FadeIn, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -212,6 +211,9 @@ export function AuthScaffold({
       ? keyboardHeight
       : 0;
 
+  const topInset = Math.max(insets.top, Platform.OS === 'android' ? 24 : 0);
+  const bottomInset = Math.max(insets.bottom, 12);
+
   return (
     <KeyboardScrollContext.Provider value={contextValue}>
       <View
@@ -219,7 +221,7 @@ export function AuthScaffold({
         style={[
           styles.root,
           {
-            paddingBottom: manualBottomInset > 0 ? manualBottomInset : insets.bottom,
+            paddingBottom: manualBottomInset > 0 ? manualBottomInset : bottomInset,
           },
         ]}>
         <KeyboardAvoidingView
@@ -240,7 +242,7 @@ export function AuthScaffold({
                 style={[
                   styles.patternHeader,
                   {
-                    paddingTop: insets.top + Spacing.lg,
+                    paddingTop: topInset + Spacing.lg,
                     paddingLeft: Math.max(Spacing.xxl, insets.left),
                     paddingRight: Math.max(Spacing.xxl, insets.right),
                   },
@@ -267,30 +269,26 @@ export function AuthScaffold({
                 <GeometricPattern tone="light" variant="editorial" />
 
                 <View style={styles.inner}>
-                  {(showBack || topRight) ? (
-                    <View style={styles.topBar}>
-                      {showBack ? (
-                        <Pressable
-                          onPress={handleBack}
-                          hitSlop={10}
-                          accessibilityRole="button"
-                          accessibilityLabel="Go back"
-                          style={({ pressed }) => [
-                            styles.backButton,
-                            pressed && styles.backButtonPressed,
-                          ]}>
-                          <ArrowLeft size={20} color={Colors.textPrimary} strokeWidth={2} />
-                        </Pressable>
-                      ) : (
-                        <View />
-                      )}
-                      {topRight ? <View>{topRight}</View> : null}
-                    </View>
-                  ) : null}
+                  <View style={styles.topBar}>
+                    {showBack ? (
+                      <Pressable
+                        onPress={handleBack}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel="Go back"
+                        style={({ pressed }) => [
+                          styles.backButton,
+                          pressed && styles.backButtonPressed,
+                        ]}>
+                        <ArrowLeft size={20} color={Colors.textPrimary} strokeWidth={2} />
+                      </Pressable>
+                    ) : (
+                      <View />
+                    )}
+                    {topRight ? <View>{topRight}</View> : null}
+                  </View>
 
-                  <Animated.View entering={FadeIn.duration(180)} style={styles.headerSlot}>
-                    {header}
-                  </Animated.View>
+                  <View style={styles.headerSlot}>{header}</View>
                 </View>
               </View>
             ) : (
@@ -298,7 +296,7 @@ export function AuthScaffold({
                 style={[
                   styles.plainTop,
                   {
-                    paddingTop: insets.top + Spacing.sm,
+                    paddingTop: topInset + Spacing.sm,
                     paddingLeft: Math.max(Spacing.xxl, insets.left),
                     paddingRight: Math.max(Spacing.xxl, insets.right),
                   },
@@ -331,8 +329,7 @@ export function AuthScaffold({
             )}
 
             {/* White bottom sheet curving UPWARD / INWARD into the hero header */}
-            <Animated.View
-              entering={FadeInUp.duration(200)}
+            <View
               style={[
                 styles.bodyWrap,
                 showHeaderPattern && Boolean(header) && styles.inwardSheet,
@@ -343,7 +340,7 @@ export function AuthScaffold({
                 contentStyle,
               ]}>
               <View style={styles.inner}>{children}</View>
-            </Animated.View>
+            </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
