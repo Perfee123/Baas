@@ -137,3 +137,10 @@ export function validateSriLankaPhone(input: string): string | null {
 export function formatLkr(amount: number): string {
   return `LKR ${Math.round(amount).toLocaleString('en-LK')}`;
 }
+
+export function formatLkrMinorUnits(amount: number, locale = 'en-LK'): string {
+  return `LKR ${(amount / 100).toLocaleString(locale, {
+    minimumFractionDigits: amount % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}

@@ -1,16 +1,17 @@
 import { createContext, useContext, useState } from 'react';
-import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Briefcase, ClipboardList, Mail, Search } from 'lucide-react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { TranslationKey } from '@/constants/translations';
-import { Colors, Spacing, Typography } from '@/constants/theme';
-import { useAuth } from '@/context/AuthContext';
+import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
 import type { BookingList } from '@/lib/directBookings';
 import { Button } from '@/components/ui/Button';
+import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { DirectBookingList } from './DirectBookingList';
-import { WorkerRegistrationForm, type WorkerApplication } from '@/components/auth/WorkerRegistrationForm';
+import type { WorkerApplication } from '@/components/auth/WorkerRegistrationForm';
 
 export const WorkerApplicationContext = createContext<{
   data?: WorkerApplication | null;
@@ -20,82 +21,55 @@ export const WorkerApplicationContext = createContext<{
   refresh: () => Promise<void>;
 } | null>(null);
 
-export function WorkerRequestsScreen({ title, list, chat, home }: {
-  title: TranslationKey; list: BookingList; chat?: boolean; home?: boolean;
+export function WorkerRequestsScreen({ title, list, chat, bookingTabs, initialBookingTab = 'active' }: {
+  title: TranslationKey; list: BookingList; chat?: boolean; bookingTabs?: boolean;
+  initialBookingTab?: 'active' | 'completed' | 'cancelled';
 }) {
   const { t } = useLanguage();
-  const { profile, signOut, setRole } = useAuth();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [signingOut, setSigningOut] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [editing, setEditing] = useState<WorkerApplication | null>();
-  const [saved, setSaved] = useState(false);
-  const [switching, setSwitching] = useState(false);
-  const [switchFailed, setSwitchFailed] = useState(false);
+  const [search, setSearch] = useState('');
+  const [bookingTab, setBookingTab] = useState(initialBookingTab);
   const application = useContext(WorkerApplicationContext);
   const worker = application?.data;
-
-  async function logOut() {
-    setFailed(false);
-    setSigningOut(true);
-    try {
-      await signOut();
-    } catch {
-      setFailed(true);
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
-  async function returnToCustomer() {
-    setSwitching(true);
-    setSwitchFailed(false);
-    try {
-      await setRole('customer');
-      router.replace('/(tabs)');
-    } catch {
-      setSwitchFailed(true);
-    } finally {
-      setSwitching(false);
-    }
-  }
-
-  if (editing !== undefined) return <WorkerRegistrationForm application={editing ?? undefined} onBack={() => setEditing(undefined)}
-    onSaved={() => { setEditing(undefined); setSaved(true); void application?.refresh(); }} />;
-
+  const approved = worker?.verification === 'approved';
+  const HeaderIcon = chat ? Mail : bookingTabs ? Briefcase : ClipboardList;
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + Spacing.xl }]}>
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, {
+      paddingTop: insets.top + Spacing.xl, paddingBottom: insets.bottom + 108,
+    }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title}>{t(title)}</Text>
-          {home && profile?.fullName ? <Text style={styles.name}>{profile.fullName}</Text> : null}
-        </View>
-        {home ? <Button label={t('logOut')} variant="outline" fullWidth={false} loading={signingOut} disabled={switching} onPress={() => void logOut()} /> : null}
+        <Text accessibilityRole="header" style={[styles.title, styles.grow]}>{t(title)}</Text>
+        <View style={styles.headerIcon}><HeaderIcon size={19} color={Colors.primaryBright} /></View>
       </View>
-      {failed ? <StatusBanner message={t('directActionFailed')} tone="error" /> : null}
-      {switchFailed ? <StatusBanner message={t('authSaveRoleError')} tone="error" /> : null}
-      {home && profile?.canReturnToCustomer ? (
-        <Button label={t('returnToCustomerAccount')} variant="outline" loading={switching} disabled={signingOut} onPress={() => void returnToCustomer()} />
-      ) : null}
-      {saved ? <StatusBanner message={t('directActionSaved')} tone="success" /> : null}
-      {application?.loading ? <Text style={styles.name}>{t('loadingText')}</Text> : null}
+      {application?.loading ? <ConstructionLoader size="sm" message={t('loadingText')} /> : null}
       {application?.failed ? <>
         <StatusBanner message={t(application.unavailable ? 'workerRegistrationUnavailable' : 'workerStatusFailed')} />
         <Button label={t('retry')} variant="outline" onPress={() => void application.refresh()} />
       </> : null}
-      {home && application?.data === null ? <>
-        <StatusBanner message={t('workerRecordUnavailable')} tone="info" />
-        <Button label={t('workerCompleteProfile')} variant="outline" onPress={() => setEditing(null)} />
-      </> : null}
-      {home && worker ? <>
-        <StatusBanner message={t(worker.verification === 'approved' ? 'workerApproved' : worker.verification === 'rejected'
-          ? 'workerRejected' : 'workerPending')} tone={worker.verification === 'approved' ? 'success' : 'info'} />
-        <Button label={t('workerEdit')} variant="outline" onPress={() => { setSaved(false); setEditing(worker); }} />
-      </> : null}
-      {worker?.verification === 'approved' ? <>
-        {home ? <Text style={styles.sectionTitle}>{t('directIncoming')}</Text> : null}
-        <DirectBookingList list={list} chat={chat} showEmpty />
+      {approved ? <>
+        {bookingTabs ? (
+          <SegmentedControl value={bookingTab} onChange={setBookingTab} options={[
+            { key: 'active', label: t('activeTab') },
+            { key: 'completed', label: t('completedTab') },
+            { key: 'cancelled', label: t('showCancelledBtn') },
+          ]} />
+        ) : null}
+        {chat ? (
+          <View style={styles.search}>
+            <Search size={17} color={Colors.textSecondary} />
+            <TextInput accessibilityLabel={t('searchConversationsPlaceholder')} placeholder={t('searchConversationsPlaceholder')}
+              placeholderTextColor={Colors.textSecondary} value={search} onChangeText={setSearch}
+              returnKeyType="search" style={styles.searchInput} />
+          </View>
+        ) : null}
+        <DirectBookingList
+          list={bookingTabs ? bookingTab : list}
+          workerId={bookingTabs || list === 'incoming' ? worker.id : undefined}
+          chat={chat}
+          bookingCards={bookingTabs}
+          search={search}
+          showEmpty
+        />
       </> : null}
     </ScrollView>
   );
@@ -105,8 +79,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: Spacing.xl, gap: Spacing.lg },
   header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  headerCopy: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
   title: { fontFamily: Typography.fonts.headingBold, fontSize: Typography.sizes.h1, color: Colors.textPrimary },
-  sectionTitle: { fontFamily: Typography.fonts.headingBold, fontSize: Typography.sizes.h3, color: Colors.textPrimary },
-  name: { fontFamily: Typography.fonts.bodyRegular, color: Colors.textSecondary },
+  headerIcon: { width: 40, height: 40, borderRadius: Radii.pill, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  search: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.md, borderRadius: Radii.input, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  searchInput: { flex: 1, minWidth: 0, paddingVertical: Spacing.md, fontFamily: Typography.fonts.bodyRegular, color: Colors.textPrimary },
 });

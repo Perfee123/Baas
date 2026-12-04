@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { ChevronRight, Clock3, FileText, MapPin } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -13,37 +13,44 @@ import { useLanguage } from '@/context/LanguageContext';
 import { bookingStatusLabel, listDirectBookings, type BookingList } from '@/lib/directBookings';
 import { formatLkr } from '@/utils/validation';
 import { useFocusedBookingQuery } from './useDirectBookings';
+import { DirectBookingCard } from './DirectBookingCard';
 
-export function DirectBookingList({ list, chat = false, showEmpty = false, search = '' }: {
+export function DirectBookingList({ list, workerId, chat = false, bookingCards = false, showEmpty = false, emptyState, search = '' }: {
   list: BookingList;
+  workerId?: string;
   chat?: boolean;
+  bookingCards?: boolean;
   showEmpty?: boolean;
+  emptyState?: ReactNode;
   search?: string;
 }) {
   const { sessionId } = useAuth();
-  return <ScopedList key={`${sessionId}:${list}`} list={list} chat={chat} showEmpty={showEmpty} search={search} />;
+  return <ScopedList key={`${sessionId}:${workerId ?? ''}:${list}`} list={list} workerId={workerId} chat={chat} bookingCards={bookingCards}
+    showEmpty={showEmpty} emptyState={emptyState} search={search} />;
 }
 
-function ScopedList({ list, chat, showEmpty, search }: {
-  list: BookingList; chat: boolean; showEmpty: boolean; search: string;
+function ScopedList({ list, workerId, chat, bookingCards, showEmpty, emptyState, search }: {
+  list: BookingList; workerId?: string; chat: boolean; bookingCards: boolean; showEmpty: boolean; emptyState?: ReactNode; search: string;
 }) {
   const { client, profile } = useAuth();
   const { t, language } = useLanguage();
-  const { workers } = useAppState();
+  const { workers, categories } = useAppState();
   const router = useRouter();
   const [limit, setLimit] = useState(20);
-  const read = useCallback(() => listDirectBookings(client, list, limit, chat), [client, list, limit, chat]);
+  const presentation = chat ? 'chat' : bookingCards ? 'bookings' : 'requests';
+  const read = useCallback(() => listDirectBookings(client, list, limit, presentation, { workerId }),
+    [client, list, limit, presentation, workerId]);
   const { data, failed, unavailable, loading, refreshing, refresh } = useFocusedBookingQuery(read);
   const searchText = search.trim().toLocaleLowerCase();
   const matches = data?.bookings.filter((booking) => !searchText || [
     booking.title, booking.request_worker_name, booking.issue_description, booking.area, booking.messages?.[0]?.body,
   ].some((value) => value?.toLocaleLowerCase().includes(searchText))) ?? [];
 
-  if (!failed && !loading && matches.length === 0 && !showEmpty && !data?.hasMore) return null;
+  if (!failed && !loading && matches.length === 0 && !showEmpty && !emptyState && !data?.hasMore) return null;
 
   return (
     <View style={styles.list}>
-      {!chat && !showEmpty ? <Text style={styles.heading}>{t('directRequests')}</Text> : null}
+      {!chat && !bookingCards && !showEmpty ? <Text style={styles.heading}>{t('directRequests')}</Text> : null}
       {loading ? <ActivityIndicator color={Colors.primaryBright} accessibilityLabel={t('loadingText')} /> : null}
       {failed ? (
         <>
@@ -51,12 +58,13 @@ function ScopedList({ list, chat, showEmpty, search }: {
           <Button label={t('retry')} variant="outline" loading={refreshing} onPress={() => void refresh(true)} />
         </>
       ) : null}
-      {showEmpty && data && matches.length === 0 ? (
-        <Card><Text style={styles.secondary}>{t(chat ? (searchText ? 'noMatchingChats' : 'directNoConversations') : 'directNoRequests')}</Text></Card>
+      {(showEmpty || emptyState) && data && matches.length === 0 && !data.hasMore ? (
+        emptyState ?? <Card><Text style={styles.secondary}>{t(chat ? (searchText ? 'noMatchingChats' : 'directNoConversations') : 'directNoRequests')}</Text></Card>
       ) : null}
       {matches.map((booking) => {
         const isWorker = profile?.role === 'worker';
-        const avatar = workers.find((worker) => worker.id === booking.worker_id)?.avatar_url;
+        const worker = workers.find((worker) => worker.id === booking.worker_id);
+        const avatar = worker?.avatar_url;
         const active = booking.status === 'in_progress';
         const status = t(bookingStatusLabel[booking.status]);
         const message = booking.messages?.[0];
@@ -83,6 +91,12 @@ function ScopedList({ list, chat, showEmpty, search }: {
               <ChevronRight size={16} color={Colors.textSecondary} />
             </Pressable>
           );
+        }
+
+        if (bookingCards) {
+          return <DirectBookingCard key={booking.id} booking={booking} worker={worker}
+            category={categories.find((category) => category.id === booking.category_id)}
+            canPay={profile?.role === 'customer' && profile.id === booking.customer_id} />;
         }
 
         return (

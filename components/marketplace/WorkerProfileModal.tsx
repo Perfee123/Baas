@@ -37,6 +37,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import type { DirectoryWorker as Worker } from '@/types/database';
 import { formatLkr } from '@/utils/validation';
+import { useWorkerHiringAvailability } from './useWorkerHiringAvailability';
 
 export function useResolvedWorker(rawId?: string | string[]) {
   const { workers, categories, jobs, threads, marketplaceLoading } = useAppState();
@@ -165,6 +166,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
   const { width: screenWidth } = useWindowDimensions();
   const router = useRouter();
   const { language, t } = useLanguage();
+  const hiring = useWorkerHiringAvailability(visible ? worker?.id : undefined);
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -374,7 +376,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
                   </Text>
                 )}
               </View>
-              {worker.is_available ? <View style={styles.onlineDot} /> : null}
+              {hiring.data ? <View style={styles.onlineDot} /> : null}
             </Animated.View>
 
             {/* Name + Verified + Pills */}
@@ -538,9 +540,10 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
             </Text>
           </Pressable>
 
-          <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
+          <Pressable onPress={handleBook} disabled={hiring.data !== true}
+            style={[styles.bookCtaBtn, hiring.data !== true && { opacity: 0.65 }]}>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
-              {t('bookNow')}
+              {t(hiring.loading ? 'loadingText' : hiring.data ? 'bookNow' : 'directWorkerUnavailable')}
             </Text>
           </Pressable>
         </View>

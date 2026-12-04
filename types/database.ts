@@ -11,7 +11,8 @@ export type DirectBookingStatus =
   | 'awaiting_balance'
   | 'completed'
   | 'cancelled'
-  | 'rejected';
+  | 'rejected'
+  | 'disputed';
 
 export interface DirectBookingSummary {
   id: string;
@@ -29,12 +30,35 @@ export interface BookingQuotation {
   id: string;
   version: number;
   total_lkr: number;
+  deposit_minor_units?: number | null;
   work_description: string;
   duration_minutes: number;
   proposed_schedule: string | null;
   notes: string | null;
   decision: 'accepted' | 'declined' | null;
   responded_at: string | null;
+  created_at: string;
+}
+
+export type SimulatedPaymentStage = 'deposit' | 'balance';
+export type SimulatedPaymentOutcome = 'succeeded' | 'failed';
+
+export interface DirectBookingPayment {
+  status: PaymentStatus;
+  quotation_version: number | null;
+  total_minor_units: number | null;
+  deposit_minor_units: number | null;
+  balance_minor_units: number | null;
+  deposit_paid: boolean;
+}
+
+export interface SimulatedPaymentTransaction {
+  id: string;
+  quotation_version: number;
+  stage: SimulatedPaymentStage;
+  amount_minor_units: number;
+  outcome: SimulatedPaymentOutcome;
+  is_simulated: true;
   created_at: string;
 }
 
@@ -58,11 +82,13 @@ export interface DirectBookingSnapshot {
     shared_issue_photos: string[];
   };
   address: string | null;
+  payment?: DirectBookingPayment;
   quotations: BookingQuotation[];
   events: {
     id: string;
     actor_role: 'worker' | 'customer' | 'system';
-    action: Exclude<DirectBookingAction, 'send_message'> | 'request_created';
+    action: Exclude<DirectBookingAction, 'send_message'> | 'request_created'
+      | 'simulated_deposit_succeeded' | 'simulated_balance_succeeded';
     created_at: string;
   }[];
 }
@@ -78,7 +104,7 @@ export type JobStatus =
 
 export type PaymentMethod = 'stripe' | 'cash';
 
-export type PaymentStatus = 'unpaid' | 'upfront_paid' | 'paid' | 'cash_deposited';
+export type PaymentStatus = 'unpaid' | 'upfront_paid' | 'partially_paid' | 'paid' | 'cash_deposited';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'superseded';
 

@@ -41,9 +41,11 @@ import { shareJobInvoicePdf } from '@/utils/pdfGenerator';
 import { formatLkr } from '@/utils/validation';
 
 export default function BookingDetailScreen() {
-  const { requestId } = useLocalSearchParams<{ requestId?: string }>();
+  const { requestId, payment } = useLocalSearchParams<{ requestId?: string; payment?: string }>();
   const { profile } = useAuth();
-  if (requestId || profile?.role === 'worker') return <DirectBookingDetails id={requestId ?? ''} />;
+  if (requestId || profile?.role === 'worker') {
+    return <DirectBookingDetails id={requestId ?? ''} initialPayment={payment === 'deposit' || payment === 'balance' ? payment : undefined} />;
+  }
   return <DemoBookingDetailScreen />;
 }
 

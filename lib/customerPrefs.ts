@@ -19,15 +19,6 @@ export interface SavedAddress {
   longitude?: number;
 }
 
-export interface AppNotification {
-  id: string;
-  title: string;
-  body: string;
-  time: string;
-  unread: boolean;
-  kind: 'job' | 'chat' | 'promo' | 'system';
-}
-
 const LANGUAGE_KEY = 'baas.language';
 const CARDS_KEY = 'baas.savedCards';
 const ADDRESSES_KEY = 'baas.savedAddresses';
@@ -60,41 +51,6 @@ export const DEFAULT_ADDRESSES: SavedAddress[] = [
     line: '18 Pedris Road, Colombo 03',
     latitude: 6.9056,
     longitude: 79.8522,
-  },
-];
-
-export const SAMPLE_NOTIFICATIONS: AppNotification[] = [
-  {
-    id: 'n-1',
-    title: 'Saman is 15 minutes away',
-    body: 'Your electrician is en route to Dharmapala Mawatha.',
-    time: '2 min ago',
-    unread: true,
-    kind: 'job',
-  },
-  {
-    id: 'n-2',
-    title: 'Approval request waiting',
-    body: 'MCB breaker materials (LKR 850) need your approval before work starts.',
-    time: '18 min ago',
-    unread: true,
-    kind: 'chat',
-  },
-  {
-    id: 'n-3',
-    title: 'Booking confirmed',
-    body: 'Dinesh Karunaratne accepted your AC service for Thursday 10:00 AM.',
-    time: 'Yesterday',
-    unread: false,
-    kind: 'job',
-  },
-  {
-    id: 'n-4',
-    title: 'Priority boost available',
-    body: 'Add + LKR 500 to get a trusted pro dispatched faster today.',
-    time: 'Yesterday',
-    unread: false,
-    kind: 'promo',
   },
 ];
 

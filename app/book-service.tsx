@@ -45,6 +45,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { backendErrorCode, isMissingBackendFeature } from '@/lib/backendErrors';
 import { createDirectBooking, findActiveWorkerBooking, getDirectBooking, parseBookingSchedule, uploadIssuePhoto } from '@/lib/directBookings';
+import { useWorkerHiringAvailability } from '@/components/marketplace/useWorkerHiringAvailability';
 import { supabase } from '@/lib/supabase';
 import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
@@ -198,6 +199,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
   const [worker, setWorker] = useState<Worker | null>(
     () => workers.find((w) => w.id === workerId) ?? null
   );
+  const hiring = useWorkerHiringAvailability(workerId);
   const [loading, setLoading] = useState(!worker && Boolean(workerId));
   const [submitting, setSubmitting] = useState(false);
 
@@ -403,7 +405,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
       return;
     }
 
-    if (!worker || !profile) return;
+    if (!worker || !profile || hiring.data !== true) return;
 
     hapticLight();
     submittingRef.current = true;
@@ -561,6 +563,8 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <StatusBanner message={submitError} />
+          {hiring.data === false ? <StatusBanner tone="info" message={t('directWorkerUnavailable')} /> : null}
+          {hiring.failed ? <Button label={t('retry')} variant="outline" onPress={() => void hiring.refresh(true)} /> : null}
           {bookingSupport.failed ? <>
             <StatusBanner message={t(bookingSupport.unavailable ? 'directBackendUnavailable' : 'directReadFailed')} tone="info" />
             <Button label={t('retry')} variant="outline" loading={bookingSupport.refreshing}
@@ -586,7 +590,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
                     </Text>
                   )}
                 </View>
-                {worker.is_available ? <View style={styles.onlineDot} /> : null}
+                {hiring.data ? <View style={styles.onlineDot} /> : null}
               </View>
 
               <View style={styles.workerMeta}>
@@ -998,7 +1002,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
 
           <Pressable
             onPress={() => void handleConfirm()}
-            disabled={submitting || !bookingSupport.data}
+            disabled={submitting || !bookingSupport.data || hiring.data !== true}
             style={[styles.confirmFullBtn, !bookingSupport.data && { opacity: 0.5 }]}>
             <Text style={styles.confirmFullBtnText}>{t('directSendRequest')}</Text>
             <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />

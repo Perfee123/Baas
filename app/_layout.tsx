@@ -231,10 +231,6 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
         <Stack.Screen
-          name="change-password"
-          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
-        />
-        <Stack.Screen
           name="add-card"
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
@@ -243,6 +239,8 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="(worker)" options={{ animation: 'fade' }} />
       </Stack.Protected>
       <Stack.Protected guard={isFullyOnboarded || isWorkerReady}>
+        <Stack.Screen name="change-password"
+          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }} />
         <Stack.Screen name="booking-detail" />
         <Stack.Screen name="chat/[id]" />
       </Stack.Protected>

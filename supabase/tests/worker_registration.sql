@@ -27,6 +27,11 @@ insert into public.service_categories (id, slug, name, base_hourly_rate_lkr) val
   ('b2100000-0000-0000-0000-000000000002', 'registration-secondary', 'Secondary trade', 1000);
 
 \set categories '{b2100000-0000-0000-0000-000000000001,b2100000-0000-0000-0000-000000000002}'
+select to_regprocedure('public.get_my_worker_nic_status()') is not null as test_worker_nic \gset
+select to_regclass('public.booking_notifications') is not null as test_worker_tools \gset
+\if :test_worker_nic
+create policy worker_nic_test_broad_access on storage.objects for all to public using (true) with check (true);
+\endif
 
 set local role authenticated;
 select pg_temp.login('user_NewWorker');
@@ -35,6 +40,24 @@ select pg_temp.check_result((select role = 'worker' and role_selected and not on
 select pg_temp.check_result((select role = 'customer' from public.choose_customer_role()), 'unfinished signup can go back to Customer');
 select id from public.choose_worker_role() \gset
 select pg_temp.expect_denial('select public.save_worker_registration(''New worker'', ''+94771234567'', ''Colombo'', 1000, ''Trade work'', ''{}'')', '22023');
+\if :test_worker_nic
+select pg_temp.check_result(public.get_my_worker_nic_status() = '{"front":false,"back":false}', 'worker starts without NIC photos');
+select pg_temp.expect_denial(format('insert into storage.objects(bucket_id,name) values (%L,%L)',
+  'worker-nic', gen_random_uuid()::text || '/front.jpg'));
+select pg_temp.expect_denial(format('insert into storage.objects(bucket_id,name) values (%L,%L)',
+  'worker-nic', :'id' || '/extra.jpg'));
+insert into storage.objects(bucket_id,name) values ('worker-nic', :'id' || '/front.jpg');
+select pg_temp.check_result(public.get_my_worker_nic_status() = '{"front":true,"back":false}', 'partial upload can resume');
+select pg_temp.expect_denial(format('select public.save_worker_registration(%L,%L,%L,1500,%L,%L)',
+  'New worker', '+94771234567', 'Colombo', 'Trade work', :'categories'), '55000');
+insert into storage.objects(bucket_id,name) values ('worker-nic', :'id' || '/back.jpg');
+select pg_temp.check_result(public.get_my_worker_nic_status() = '{"front":true,"back":true}', 'both sides are received');
+select pg_temp.check_result((select count(*) from storage.objects where bucket_id = 'worker-nic') = 0,
+  'document content and metadata cannot be read by clients');
+update storage.objects set name = 'overwritten.jpg' where bucket_id = 'worker-nic';
+delete from storage.objects where bucket_id = 'worker-nic';
+select pg_temp.check_result(public.get_my_worker_nic_status() = '{"front":true,"back":true}', 'clients cannot modify or delete NIC evidence');
+\endif
 select pg_temp.check_result((select onboarding_completed from public.save_worker_registration(
   profile_name => 'New worker', profile_phone => '+94771234567', work_area => 'Colombo', hourly_rate => 1500,
   biography => 'Trade work', category_ids => :'categories', clerk_avatar => 'https://img.clerk.com/example')),
@@ -44,6 +67,9 @@ select pg_temp.check_result(public.get_my_worker_profile()->>'verification' = 'p
   jsonb_array_length(public.get_my_worker_profile()->'category_ids') = 2, 'worker profile and both categories persist and metadata does not grant verification');
 select pg_temp.check_result((select count(*) from public.worker_directory where id = :'worker_id') = 0, 'pending worker is hidden from public directory');
 select pg_temp.check_result(not baas_private.owns_approved_worker(:'worker_id'), 'pending worker lacks existing booking permissions');
+\if :test_worker_tools
+select pg_temp.expect_denial('select public.set_worker_availability(true)');
+\endif
 select pg_temp.expect_denial(format('select baas_private.review_worker_registration(%L,true)', :'worker_id'));
 select pg_temp.expect_denial('update public.workers set is_verified=true, approved_at=now()');
 select pg_temp.expect_denial('select public.choose_customer_role()');
@@ -55,6 +81,11 @@ select pg_temp.login('user_RegistrationCustomer');
 select public.get_or_create_profile();
 select public.choose_customer_role();
 select id as customer_id from public.get_or_create_profile() \gset
+\if :test_worker_nic
+select pg_temp.check_result(public.get_my_worker_nic_status() is null, 'customer role cannot read worker evidence status');
+select pg_temp.expect_denial(format('insert into storage.objects(bucket_id,name) values (%L,%L)',
+  'worker-nic', :'customer_id' || '/front.jpg'));
+\endif
 select pg_temp.check_result((select role = 'customer' and onboarding_completed from public.save_customer_profile(
   'Customer account', '+94772345678', 'Test customer address')), 'customer signup pathway still completes');
 select pg_temp.check_result(public.get_my_worker_profile() is null, 'switching accounts hides the first profile');
@@ -63,7 +94,12 @@ select pg_temp.expect_denial(format('select public.create_direct_booking(gen_ran
 
 select pg_temp.login('user_DeclinedWorker');
 select public.get_or_create_profile();
-select public.choose_worker_role();
+select id as declined_profile from public.choose_worker_role() \gset
+\if :test_worker_nic
+select pg_temp.check_result(public.get_my_worker_nic_status() = '{"front":false,"back":false}', 'second worker sees only own upload status');
+insert into storage.objects(bucket_id,name) values ('worker-nic', :'declined_profile' || '/front.jpg'),
+  ('worker-nic', :'declined_profile' || '/back.jpg');
+\endif
 select public.save_worker_registration('Declined applicant', '+94776543210', 'Kandy', 2000, 'Work description', :'categories');
 select public.get_my_worker_profile()->>'id' as declined_id \gset
 reset role;
@@ -74,6 +110,11 @@ select baas_private.review_worker_registration(:'worker_id', true);
 select baas_private.review_worker_registration(:'declined_id', false);
 set local role authenticated;
 select pg_temp.login('user_DeclinedWorker');
+\if :test_worker_tools
+select pg_temp.check_result((select count(id) from public.booking_notifications where kind='verification_rejected') = 1
+  and (select count(id) from public.booking_notifications where kind='verification_approved') = 0,
+  'the declined applicant receives only their own review notification');
+\endif
 select pg_temp.check_result(public.get_my_worker_profile()->>'verification' = 'rejected' and not baas_private.owns_approved_worker(:'declined_id'),
   'trusted rejection is visible and keeps access closed');
 select public.save_worker_registration('Declined applicant', '+94776543210', 'Kandy', 1950, 'Updated work description', :'categories');
@@ -90,6 +131,10 @@ select pg_temp.login('user_NewWorker');
 select pg_temp.check_result((select role = 'worker' and role_selected and onboarding_completed from public.get_or_create_profile())
   and public.get_my_worker_profile()->>'verification' = 'approved' and public.get_my_worker_profile()->>'location_area' = 'Galle',
   'fresh claims hydrate completed onboarding and verification');
+\if :test_worker_tools
+select pg_temp.check_result((select count(id) from public.booking_notifications where kind='verification_approved') = 1,
+  'the approved applicant receives a review notification');
+\endif
 select public.act_on_direct_booking(:'booking', gen_random_uuid(), 'accept_request');
 select pg_temp.check_result(public.get_direct_booking(:'booking')->'job'->>'worker_accepted_at' is not null, 'approved worker can accept requests');
 select public.act_on_direct_booking(booking => :'booking', mutation_id => gen_random_uuid(), action => 'send_message',
@@ -110,6 +155,10 @@ select pg_temp.check_result((select not onboarding_completed from public.choose_
 select pg_temp.check_result((select id = :'customer_id' and role = 'customer' and onboarding_completed
   from public.choose_customer_role()), 'return before finishing restores completed customer onboarding');
 select public.choose_worker_role();
+\if :test_worker_nic
+insert into storage.objects(bucket_id,name) values ('worker-nic', :'customer_id' || '/front.jpg'),
+  ('worker-nic', :'customer_id' || '/back.jpg');
+\endif
 select public.save_worker_registration('Customer account', '+94772345678', 'Galle', 1200, 'New trade', :'categories');
 select public.get_my_worker_profile()->>'id' as converted_worker \gset
 select pg_temp.check_result(public.get_my_worker_profile()->>'verification' = 'pending' and
@@ -143,5 +192,12 @@ reset role;
 set local role anon;
 select pg_temp.expect_denial('select public.choose_worker_role()');
 select pg_temp.expect_denial('select public.choose_customer_role()');
+\if :test_worker_nic
+select pg_temp.expect_denial('select public.get_my_worker_nic_status()');
+select pg_temp.check_result((select count(*) from storage.objects where bucket_id = 'worker-nic') = 0,
+  'anonymous clients cannot read NIC evidence');
+select pg_temp.expect_denial(format('insert into storage.objects(bucket_id,name) values (%L,%L)',
+  'worker-nic', gen_random_uuid()::text || '/front.jpg'));
+\endif
 
 rollback;

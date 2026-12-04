@@ -1,5 +1,5 @@
-import { WorkerRequestsScreen } from '@/components/marketplace/WorkerRequestsScreen';
+import { WorkerDashboard } from '@/components/marketplace/WorkerDashboard';
 
 export default function WorkerHome() {
-  return <WorkerRequestsScreen title="tabHome" list="incoming" home />;
+  return <WorkerDashboard />;
 }

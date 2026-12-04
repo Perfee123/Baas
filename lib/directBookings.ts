@@ -3,16 +3,22 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import type { TranslationKey } from '@/constants/translations';
 import type { createClerkSupabaseClient } from '@/lib/supabase';
-import type { BookingQuotation, DirectBookingAction, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message } from '@/types/database';
+import type {
+  BookingQuotation, DirectBookingAction, DirectBookingPayment, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message,
+  SimulatedPaymentOutcome, SimulatedPaymentStage, SimulatedPaymentTransaction,
+} from '@/types/database';
 
 export type BookingClient = ReturnType<typeof createClerkSupabaseClient>;
-export type BookingList = 'active' | 'closed' | 'incoming' | 'assigned' | 'all';
+export type BookingList = 'active' | 'closed' | 'completed' | 'cancelled' | 'incoming' | 'all';
 export type BookingPayload = Record<string, string | number | null>;
 export type BookingMessage = Pick<Message, 'id' | 'sender_role' | 'body' | 'created_at'>;
-type DirectBookingListItem = DirectBookingSummary & {
+type BookingPaymentPreview = { stage: SimulatedPaymentStage; version: number; amount: number };
+export type DirectBookingListItem = DirectBookingSummary & {
   worker_id: string | null;
+  category_id?: string;
+  customer_id?: string;
   messages?: Pick<Message, 'body' | 'created_at'>[];
-  booking_quotations?: Pick<BookingQuotation, 'total_lkr' | 'decision'>[];
+  booking_quotations?: Pick<BookingQuotation, 'total_lkr' | 'decision' | 'proposed_schedule' | 'deposit_minor_units'>[];
 };
 
 const photoBucket = 'direct-request-photos';
@@ -30,10 +36,22 @@ export const bookingStatusLabel = {
   completed: 'completedTab',
   cancelled: 'directCancelled',
   rejected: 'directRejected',
+  disputed: 'directPaymentDisputed',
 } satisfies Record<DirectBookingStatus, TranslationKey>;
 
 export const isClosedBooking = (status: DirectBookingStatus) => closedStatuses.includes(status);
 export const isBookingId = (id: string) => bookingIdPattern.test(id);
+
+export function getBookingPaymentPreview(status?: DirectBookingStatus, payment?: DirectBookingPayment): BookingPaymentPreview | null {
+  if (!payment?.quotation_version) return null;
+  if (status === 'awaiting_deposit' && payment.status === 'unpaid' && payment.deposit_minor_units) {
+    return { stage: 'deposit', version: payment.quotation_version, amount: payment.deposit_minor_units };
+  }
+  if (status === 'awaiting_balance' && payment.status === 'partially_paid' && payment.deposit_paid && payment.balance_minor_units) {
+    return { stage: 'balance', version: payment.quotation_version, amount: payment.balance_minor_units };
+  }
+  return null;
+}
 
 export async function uploadIssuePhoto(
   client: BookingClient, path: string, photo: { uri: string; width: number; height: number },
@@ -83,13 +101,22 @@ export async function createDirectBooking(client: BookingClient, input: {
   return data;
 }
 
-export async function listDirectBookings(client: BookingClient, list: BookingList, limit: number, chat = false) {
+export async function listDirectBookings(
+  client: BookingClient, list: BookingList, limit: number, presentation: 'requests' | 'chat' | 'bookings' = 'requests',
+  { customerId, workerId }: { customerId?: string; workerId?: string } = {},
+) {
   const columns = 'id,title,worker_id,request_worker_name,issue_description,area,scheduled_for,status,worker_accepted_at,updated_at';
-  let query = client.from('jobs').select(chat
-    ? `${columns},messages(body,created_at)`
-    : `${columns},booking_quotations(total_lkr,decision)`).eq('is_direct_request', true);
+  const projections = {
+    chat: `${columns},messages(body,created_at)`,
+    requests: `${columns},booking_quotations(total_lkr,decision)`,
+    // Older backends omit deposit_minor_units from the embedded quotation.
+    bookings: `${columns},category_id,customer_id,booking_quotations(*)`,
+  } as const;
+  let query = client.from('jobs').select(projections[presentation]).eq('is_direct_request', true);
+  if (customerId) query = query.eq('customer_id', customerId);
+  if (workerId) query = query.eq('worker_id', workerId);
 
-  if (chat) {
+  if (presentation === 'chat') {
     query = query.order('created_at', { ascending: false, referencedTable: 'messages' })
       .order('id', { ascending: false, referencedTable: 'messages' })
       .limit(1, { referencedTable: 'messages' });
@@ -98,16 +125,20 @@ export async function listDirectBookings(client: BookingClient, list: BookingLis
       .limit(1, { referencedTable: 'booking_quotations' });
   }
 
-  if (list === 'active') query = query.not('status', 'in', `(${closedStatuses.join(',')})`);
+  if (list === 'active') {
+    query = query.not('status', 'in', `(${closedStatuses.join(',')})`);
+    if (workerId) query = query.or('worker_accepted_at.not.is.null,status.neq.discussing');
+  }
   if (list === 'closed') query = query.in('status', closedStatuses);
+  if (list === 'completed') query = query.eq('status', 'completed');
+  if (list === 'cancelled') query = query.in('status', ['cancelled', 'rejected']);
   if (list === 'incoming') query = query.eq('status', 'discussing').is('worker_accepted_at', null);
-  if (list === 'assigned') query = query.or('worker_accepted_at.not.is.null,status.neq.discussing');
 
   const { data, error } = await query.order('updated_at', { ascending: false })
-    .order('id', { ascending: false }).limit(limit + 1);
+    .order('id', { ascending: false }).limit(limit + 1)
+    .overrideTypes<DirectBookingListItem[], { merge: false }>();
   if (error) throw error;
-  const bookings = data as DirectBookingListItem[];
-  return { bookings: bookings.slice(0, limit), hasMore: bookings.length > limit };
+  return { bookings: data.slice(0, limit), hasMore: data.length > limit };
 }
 
 export async function getDirectBooking(client: BookingClient, id: string) {
@@ -159,6 +190,28 @@ export async function actOnBooking(client: BookingClient, id: string, mutationId
     booking: id, mutation_id: mutationId, action, payload,
   }).retry(false);
   if (error || typeof data !== 'string' || !isBookingId(data)) throw error ?? new Error('Booking action was not confirmed');
+}
+
+export async function simulateBookingPayment(
+  client: BookingClient, id: string, paymentKey: string, version: number,
+  stage: SimulatedPaymentStage, outcome: SimulatedPaymentOutcome,
+) {
+  const { data, error } = await client.rpc('simulate_booking_payment', {
+    booking: id, payment_key: paymentKey, expected_quote_version: version,
+    payment_stage: stage, simulated_outcome: outcome,
+  }).retry(false);
+  if (error || !data || typeof data.id !== 'string' || !isBookingId(data.id) || data.outcome !== outcome) {
+    throw error ?? new Error('Simulated payment was not confirmed');
+  }
+  return outcome;
+}
+
+export async function listSimulatedPayments(client: BookingClient, id: string, limit: number) {
+  const { data, error } = await client.from('simulated_payment_transactions')
+    .select('id,quotation_version,stage,amount_minor_units,outcome,is_simulated,created_at')
+    .eq('job_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
+  if (error) throw error;
+  return { transactions: data.slice(0, limit) as SimulatedPaymentTransaction[], hasMore: data.length > limit };
 }
 
 // Native date/time pickers can use different device zones. Booking schedules use Sri Lanka time.

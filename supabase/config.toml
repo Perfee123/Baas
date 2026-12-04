@@ -1,0 +1,5 @@
+project_id = "baas"
+
+[functions.booking-assistant]
+verify_jwt = false
+entrypoint = "./functions/booking-assistant/index.js"

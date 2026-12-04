@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,7 +19,6 @@ import Animated, {
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   ArrowRight,
-  Bell,
   Briefcase,
   ChevronDown,
   Droplets,
@@ -33,17 +33,21 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { LocationSheet } from '@/components/home/LocationSheet';
-import { NotificationsSheet } from '@/components/home/NotificationsSheet';
-import { BookingStageTracker } from '@/components/marketplace/BookingStageTracker';
+import { BookingNotificationBell, useBookingNotifications } from '@/components/home/NotificationsSheet';
+import { DirectBookingCard } from '@/components/marketplace/DirectBookingCard';
+import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 import { CategorySvgIcon } from '@/components/marketplace/CategorySvgIcon';
 import { WorkerCard } from '@/components/marketplace/WorkerCard';
 import { HomeSkeleton } from '@/components/ui/Skeleton';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { listDirectBookings } from '@/lib/directBookings';
 import { hapticLight, hapticSelect } from '@/utils/haptics';
 import { formatLkr } from '@/utils/validation';
 
@@ -118,7 +122,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile } = useAuth();
+  const { client, profile } = useAuth();
   const { language, t } = useLanguage();
   const searchBarScale = useSharedValue(1);
   const searchBarAnimStyle = useAnimatedStyle(() => ({
@@ -131,36 +135,26 @@ export default function HomeScreen() {
     marketplaceError,
     refreshMarketplace,
     activeAddress,
-    unreadNotificationCount,
     recentWorkers,
-    jobs,
-    threads,
   } = useAppState();
 
   const [refreshing, setRefreshing] = useState(false);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationFeed = useBookingNotifications();
+  const customerId = profile?.role === 'customer' ? profile.id : undefined;
+  const readActiveBooking = useCallback(async () => {
+    if (!customerId) return null;
+    const { bookings } = await listDirectBookings(client, 'active', 1, 'bookings', { customerId });
+    return bookings[0] ?? null;
+  }, [client, customerId]);
+  const {
+    data: activeBooking, loading: bookingLoading, failed: bookingFailed, unavailable: bookingUnavailable,
+    refreshing: bookingRefreshing, refresh: refreshBooking,
+  } = useFocusedBookingQuery(readActiveBooking);
 
   const openWorkerProfile = (workerId: string) => {
     router.push({ pathname: '/worker/[id]', params: { id: workerId } });
   };
-
-  const activeTrackingJob = useMemo(
-    () =>
-      jobs.find(
-        (j) =>
-          j.bookingType === 'direct' &&
-          (j.status === 'in_progress' || j.status === 'accepted' || j.status === 'pending_approval')
-      ) ?? null,
-    [jobs]
-  );
-
-  const activeTrackingThread = useMemo(() => {
-    if (!activeTrackingJob) return undefined;
-    return threads.find(
-      (tr) => tr.jobId === activeTrackingJob.id || tr.workerId === activeTrackingJob.workerId
-    );
-  }, [activeTrackingJob, threads]);
 
   const homeCategoryTiles = useMemo(() => {
     const findBySlug = (slug: string) => categories.find((c) => c.slug === slug);
@@ -177,8 +171,11 @@ export default function HomeScreen() {
   const handleRefresh = async () => {
     hapticLight();
     setRefreshing(true);
-    await refreshMarketplace();
-    setRefreshing(false);
+    try {
+      await Promise.all([refreshMarketplace(), refreshBooking(true)]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const openBrowse = (params?: {
@@ -252,16 +249,7 @@ export default function HomeScreen() {
           </Pressable>
 
           <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                setNotificationsOpen(true);
-              }}
-              style={styles.iconCircleBtn}
-              accessibilityLabel={t('notificationsLabel')}>
-              <Bell size={18} color={Colors.textPrimary} strokeWidth={2} />
-              {unreadNotificationCount > 0 ? <View style={styles.bellDot} /> : null}
-            </Pressable>
+            <BookingNotificationBell feed={notificationFeed} />
 
             <Pressable
               onPress={() => {
@@ -313,6 +301,36 @@ export default function HomeScreen() {
             <SlidersHorizontal size={15} color={Colors.textInverse} strokeWidth={2.2} />
           </Pressable>
         </AnimatedPressable>
+
+        <View style={styles.trackerSection}>
+          <View style={styles.sectionHeader}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{t('activeBookingTracker')}</Text>
+            <Pressable accessibilityRole="button" onPress={() => {
+              hapticLight();
+              router.push('/(tabs)/bookings');
+            }} hitSlop={8}>
+              <Text style={styles.sectionAction}>{t('tabBookings')}</Text>
+            </Pressable>
+          </View>
+          {bookingLoading ? (
+            <ActivityIndicator color={Colors.primaryBright} accessibilityLabel={t('loadingText')} />
+          ) : bookingFailed ? (
+            <Card surface="secondary" style={styles.activeBookingError}>
+              <StatusBanner message={t(bookingUnavailable ? 'directBackendUnavailable' : 'directReadFailed')} />
+              <Button label={t('retry')} variant="outline" loading={bookingRefreshing} onPress={() => void refreshBooking(true)} />
+            </Card>
+          ) : activeBooking ? (
+            <DirectBookingCard booking={activeBooking}
+              worker={workers.find((worker) => worker.id === activeBooking.worker_id)}
+              category={categories.find((category) => category.id === activeBooking.category_id)}
+              canPay={Boolean(customerId && activeBooking.customer_id === customerId)} />
+          ) : (
+            <Card surface="secondary" style={styles.activeBookingEmpty}>
+              <Briefcase size={18} color={Colors.primaryBright} />
+              <Text style={styles.activeBookingEmptyText}>{t('noActiveBookings')}</Text>
+            </Card>
+          )}
+        </View>
 
         {/* 4. Quick Filter Chips */}
         <ScrollView
@@ -450,39 +468,6 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             </View>
-
-            {/* Redesigned Active Booking Tracker (Confirmed -> On the way -> In progress -> Done) */}
-            {activeTrackingJob ? (
-              <View style={styles.trackerSection}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>{t('activeBookingTracker')}</Text>
-                  <Pressable
-                    onPress={() => {
-                      hapticLight();
-                      router.push('/(tabs)/bookings');
-                    }}
-                    hitSlop={8}>
-                    <Text style={styles.sectionAction}>{t('trackJob')}</Text>
-                  </Pressable>
-                </View>
-
-                <BookingStageTracker
-                  job={activeTrackingJob}
-                  thread={activeTrackingThread}
-                  showJobTitle
-                  onPressCard={() => router.push('/(tabs)/bookings')}
-                  onPressChat={
-                    activeTrackingThread
-                      ? () =>
-                          router.push({
-                            pathname: '/chat/[id]',
-                            params: { id: activeTrackingThread.id },
-                          })
-                      : undefined
-                  }
-                />
-              </View>
-            ) : null}
 
             {/* 7. Cleaner Promotions Horizontal Slider */}
             <View style={styles.promoSection}>
@@ -686,10 +671,6 @@ export default function HomeScreen() {
         onClose={() => setLocationSheetOpen(false)}
       />
 
-      <NotificationsSheet
-        visible={notificationsOpen}
-        onClose={() => setNotificationsOpen(false)}
-      />
     </View>
   );
 }
@@ -751,28 +732,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-  },
-  iconCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  bellDot: {
-    position: 'absolute',
-    top: 9,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.amber,
-    borderWidth: 1.5,
-    borderColor: Colors.background,
   },
   profileChipBtn: {
     width: 40,
@@ -997,6 +956,19 @@ const styles = StyleSheet.create({
   },
   trackerSection: {
     marginBottom: Spacing.xxl,
+  },
+  activeBookingError: {
+    gap: Spacing.sm,
+  },
+  activeBookingEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  activeBookingEmptyText: {
+    flex: 1,
+    fontFamily: Typography.fonts.bodyRegular,
+    color: Colors.textSecondary,
   },
   promoSection: {
     marginBottom: Spacing.xxl,

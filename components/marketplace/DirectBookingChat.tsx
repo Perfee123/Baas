@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -20,19 +21,27 @@ import {
   FileText,
   Info,
   Send,
+  Sparkles,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react-native';
 
 import { Button } from '@/components/ui/Button';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { Input } from '@/components/ui/Input';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { aiErrorLabel, replyLabels, requestBookingAssistant } from '@/lib/bookingAssistant';
+import { replyActions, type AiQuote, type ReplyAction } from '@/supabase/functions/booking-assistant/contract';
+import type { TranslationKey } from '@/constants/translations';
 
 import {
   getDirectBooking,
+  getBookingPaymentPreview,
   listBookingMessages,
   parseBookingSchedule,
   type BookingMessage,
@@ -42,9 +51,10 @@ import {
 import type {
   BookingQuotation,
   DirectBookingAction,
+  SimulatedPaymentStage,
 } from '@/types/database';
 
-import { formatLkr } from '@/utils/validation';
+import { formatLkrMinorUnits } from '@/utils/validation';
 import {
   useDirectBookingAction,
   useFocusedBookingQuery,
@@ -86,6 +96,50 @@ function ScopedChat({ id }: { id: string }) {
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const [quoteComposerOpen, setQuoteComposerOpen] = useState(false);
+  const [translations, setTranslations] = useState<Record<string, { text: string; visible: boolean }>>({});
+  const [assistantError, setAssistantError] = useState<TranslationKey>();
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const [translatingMessage, setTranslatingMessage] = useState<string>();
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyPreview, setReplyPreview] = useState('');
+  const assistantLock = useRef(false);
+
+  async function runAssistant(options: Parameters<typeof requestBookingAssistant>[3]) {
+    if (assistantLock.current) return;
+    assistantLock.current = true;
+    setAssistantBusy(true);
+    setAssistantError(undefined);
+    try {
+      return await requestBookingAssistant(client, id, language, options);
+    } catch (error) {
+      setAssistantError(aiErrorLabel(error));
+    } finally {
+      assistantLock.current = false;
+      setAssistantBusy(false);
+    }
+  }
+
+  async function toggleTranslation(message: BookingMessage) {
+    const key = message.id + ':' + language;
+    const cached = translations[key];
+    if (cached) {
+      setTranslations((all) => ({ ...all, [key]: { ...cached, visible: !cached.visible } }));
+      return;
+    }
+    if (assistantLock.current) return;
+    setTranslatingMessage(message.id);
+    try {
+      const result = await runAssistant({ mode: 'translate', messageId: message.id });
+      if (result?.text) setTranslations((all) => ({ ...all, [key]: { text: result.text, visible: true } }));
+    } finally {
+      setTranslatingMessage(undefined);
+    }
+  }
+
+  async function generateReply(action: ReplyAction) {
+    const result = await runAssistant({ mode: 'reply', action });
+    if (result?.text) setReplyPreview(result.text);
+  }
 
   // Load booking information, quotations and messages.
   const read = useCallback(async () => {
@@ -163,6 +217,13 @@ function ScopedChat({ id }: { id: string }) {
   const snapshot = data?.snapshot;
 
   const worker = profile?.role === 'worker';
+  const customerOwnsBooking = profile?.role === 'customer' && profile.id === snapshot?.job.customer_id;
+  const paymentPreview = customerOwnsBooking ? getBookingPaymentPreview(snapshot?.job.status, snapshot?.payment) : null;
+  const paymentAction = paymentPreview?.stage === 'deposit' ? 'directPayDeposit' : 'directPayBalance';
+
+  function openPayment(stage: SimulatedPaymentStage) {
+    router.push({ pathname: '/booking-detail', params: { requestId: id, payment: stage } });
+  }
 
   const closed = snapshot
     ? ['cancelled', 'rejected', 'completed'].includes(
@@ -271,22 +332,24 @@ function ScopedChat({ id }: { id: string }) {
         snapshot.quotations[0]?.id === item.quotation.id;
 
       const canRespond =
-        !worker &&
+        customerOwnsBooking &&
         isLatest &&
         snapshot.job.status === 'discussing' &&
         !item.quotation.decision;
+      const canPayAfterAccepting = snapshot.payment !== undefined && Boolean(item.quotation.deposit_minor_units);
 
       return (
         <QuotationMessage
           quotation={item.quotation}
           isLatest={isLatest}
           canRespond={canRespond}
+          depositRequired={snapshot.payment !== undefined && !canPayAfterAccepting}
+          acceptAndPay={canPayAfterAccepting}
           pending={pending}
-          onAccept={() =>
-            void run('accept_quotation', {
-              quotation_id: item.quotation.id,
-            })
-          }
+          onAccept={async () => {
+            const accepted = await run('accept_quotation', { quotation_id: item.quotation.id });
+            if (accepted && canPayAfterAccepting) openPayment('deposit');
+          }}
           onDecline={() =>
             void run('decline_quotation', {
               quotation_id: item.quotation.id,
@@ -300,6 +363,7 @@ function ScopedChat({ id }: { id: string }) {
     if (item.type === 'message') {
       const mine =
         item.message.sender_role === profile?.role;
+      const translation = translations[item.message.id + ':' + language];
 
       return (
         <View
@@ -322,7 +386,7 @@ function ScopedChat({ id }: { id: string }) {
                 mine && styles.myMessageText,
               ]}
             >
-              {item.message.body ?? ''}
+              {translation?.visible ? translation.text : item.message.body ?? ''}
             </Text>
           </View>
 
@@ -334,6 +398,14 @@ function ScopedChat({ id }: { id: string }) {
           >
             {displayTime(item.created_at)}
           </Text>
+          {item.message.body ? (
+            <Pressable accessibilityRole="button" hitSlop={6}
+              disabled={assistantBusy && !translation}
+              onPress={() => void toggleTranslation(item.message)}>
+              <Text style={styles.aiLink}>{t(translatingMessage === item.id ? 'loadingText'
+                : translation?.visible ? 'aiOriginal' : 'aiTranslate')}</Text>
+            </Pressable>
+          ) : null}
         </View>
       );
     }
@@ -457,6 +529,12 @@ function ScopedChat({ id }: { id: string }) {
 
         {data ? (
           <>
+            {paymentPreview ? (
+              <Button label={t(paymentAction)} variant="secondary"
+                style={styles.feedback}
+                leftIcon={<Wallet size={17} color={Colors.primary} />}
+                onPress={() => openPayment(paymentPreview.stage)} />
+            ) : null}
             {/* DAY DIVIDER */}
             <View style={styles.dayDivider}>
               <View style={styles.dayLine} />
@@ -511,10 +589,16 @@ function ScopedChat({ id }: { id: string }) {
               </View>
             ) : null}
 
+            {assistantError && !replyOpen ? <View style={styles.feedback}>
+              <StatusBanner message={t(assistantError)} />
+            </View> : null}
             {/* QUOTATION COMPOSER */}
             {quoteComposerOpen && canSendQuote ? (
               <QuotationComposer
                 quote={latestQuote}
+                generate={async (regenerate) => (await runAssistant({ mode: 'quote', regenerate }))?.quote}
+                generating={assistantBusy}
+                paymentsEnabled={snapshot?.payment !== undefined}
                 pending={pending}
                 onClose={() =>
                   setQuoteComposerOpen(false)
@@ -553,6 +637,12 @@ function ScopedChat({ id }: { id: string }) {
                 ]}
               >
                 <View style={styles.composerRow}>
+                  {worker && snapshot?.job.worker_accepted_at && snapshot.job.status !== 'disputed' ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t('aiReply')}
+                      onPress={() => { setReplyPreview(''); setAssistantError(undefined); setReplyOpen(true); }} style={styles.quoteButton}>
+                      <Sparkles size={18} color={Colors.primaryBright} />
+                    </Pressable>
+                  ) : null}
                   {canSendQuote ? (
                     <Pressable
                       onPress={() =>
@@ -622,6 +712,26 @@ function ScopedChat({ id }: { id: string }) {
                 </View>
               </View>
             )}
+            <BottomSheetModal visible={replyOpen} onClose={() => setReplyOpen(false)}>
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.aiSheet}>
+                <Text style={styles.quoteComposerTitle}>{t('aiReply')}</Text>
+                <Text style={styles.aiHint}>{t('aiDraftNotice')}</Text>
+                {assistantError ? <StatusBanner message={t(assistantError)} /> : null}
+                {assistantBusy ? <Text style={styles.aiHint}>{t('loadingText')}</Text> : null}
+                {replyActions.map((action) => (
+                  <Button key={action} label={t(replyLabels[action])} variant="outline" disabled={assistantBusy}
+                    onPress={() => void generateReply(action)} />
+                ))}
+                {replyPreview ? <>
+                  <Input label={t('aiReply')} value={replyPreview} onChangeText={setReplyPreview} multiline maxLength={4000} />
+                  <Button label={t('aiUseDraft')} disabled={assistantBusy} onPress={() => {
+                    setDraft(replyPreview);
+                    setReplyOpen(false);
+                  }} />
+                </> : null}
+                <Button label={t('cancel')} variant="ghost" onPress={() => setReplyOpen(false)} />
+              </ScrollView>
+            </BottomSheetModal>
           </>
         ) : null}
       </KeyboardAvoidingView>
@@ -634,6 +744,8 @@ function QuotationMessage({
   quotation,
   isLatest,
   canRespond,
+  depositRequired,
+  acceptAndPay,
   pending,
   onAccept,
   onDecline,
@@ -642,6 +754,8 @@ function QuotationMessage({
   quotation: BookingQuotation;
   isLatest: boolean;
   canRespond: boolean;
+  depositRequired: boolean;
+  acceptAndPay: boolean;
   pending: DirectBookingAction | null;
   onAccept: () => void;
   onDecline: () => void;
@@ -760,9 +874,16 @@ function QuotationMessage({
           </Text>
 
           <Text style={styles.quoteTotal}>
-            {formatLkr(Number(quotation.total_lkr))}
+            {formatLkrMinorUnits(Math.round(quotation.total_lkr * 100))}
           </Text>
         </View>
+
+        {quotation.deposit_minor_units != null ? (
+          <View style={styles.quoteMetaRow}>
+            <Text style={styles.quoteMetaText}>{t('directPaymentDeposit')}</Text>
+            <Text style={styles.quoteMetaValue}>{formatLkrMinorUnits(quotation.deposit_minor_units)}</Text>
+          </View>
+        ) : null}
 
         {quotation.decision === 'accepted' ? (
           <View style={styles.quoteDecision}>
@@ -802,28 +923,26 @@ function QuotationMessage({
         ) : null}
 
         {/* CUSTOMER QUOTATION ACTIONS */}
+        {canRespond && depositRequired ? <StatusBanner message={t('directDepositNeedsQuote')} tone="info" /> : null}
         {canRespond ? (
           <View style={styles.quoteActions}>
+            {!depositRequired ? (
+              <Button
+                label={t(acceptAndPay ? 'directAcceptAndPayDeposit' : 'directAcceptQuote')}
+                disabled={Boolean(pending)}
+                loading={pending === 'accept_quotation'}
+                onPress={onAccept}
+                style={styles.quoteActionButton}
+              />
+            ) : null}
             <Button
               label={t('directDeclineQuote')}
               variant="outline"
-              fullWidth={false}
               disabled={Boolean(pending)}
               loading={
                 pending === 'decline_quotation'
               }
               onPress={onDecline}
-              style={styles.quoteActionButton}
-            />
-
-            <Button
-              label={t('directAcceptQuote')}
-              fullWidth={false}
-              disabled={Boolean(pending)}
-              loading={
-                pending === 'accept_quotation'
-              }
-              onPress={onAccept}
               style={styles.quoteActionButton}
             />
           </View>
@@ -836,11 +955,17 @@ function QuotationMessage({
 // WORKER QUOTATION FORM
 function QuotationComposer({
   quote,
+  generate,
+  generating,
+  paymentsEnabled,
   pending,
   onClose,
   onSubmit,
 }: {
   quote?: BookingQuotation;
+  generate: (regenerate: boolean) => Promise<AiQuote | undefined>;
+  generating: boolean;
+  paymentsEnabled: boolean;
   pending: DirectBookingAction | null;
   onClose: () => void;
   onSubmit: (payload: BookingPayload) => Promise<void>;
@@ -856,6 +981,9 @@ function QuotationComposer({
 
   const [price, setPrice] = useState(
     quote ? String(quote.total_lkr) : ''
+  );
+  const [deposit, setDeposit] = useState(
+    quote?.deposit_minor_units != null ? String(quote.deposit_minor_units / 100) : ''
   );
 
   const [details, setDetails] = useState(
@@ -879,12 +1007,63 @@ function QuotationComposer({
   );
 
   const [invalid, setInvalid] = useState(false);
+  const [depositInvalid, setDepositInvalid] = useState(false);
   const [scheduleInvalid, setScheduleInvalid] =
     useState(false);
+  const original = useRef<{ price: string; details: string; duration: string; notes: string } | null>(null);
+  const [costs, setCosts] = useState<{ labour: string; transport: string; materials: { name: string; cost: string }[] }>();
+  const validMoney = (text: string) => /^\d{1,8}(?:[.,]\d{1,2})?$/.test(text.trim());
+  const toMoney = (text: string) => Number(text.replace(',', '.'));
+
+  function updateCosts(next: NonNullable<typeof costs>) {
+    setCosts(next);
+    const amounts = [next.labour, next.transport, ...next.materials.map((item) => item.cost)];
+    if (amounts.every(validMoney)) {
+      setPrice(String(amounts.reduce((sum, amount) => sum + Math.round(toMoney(amount) * 100), 0) / 100));
+    }
+  }
+
+  async function generateQuote() {
+    const result = await generate(Boolean(original.current));
+    if (!result) return;
+    original.current ??= { price, details, duration, notes };
+    setDetails(result.issue_summary + '\n\n' + result.recommended_solution);
+    setDuration(String(result.duration_minutes));
+    const sections = [
+      ['aiPossibleCauses', result.possible_causes], ['aiTools', result.tools], ['aiSafety', result.safety],
+      ['aiQuestions', result.questions], ['aiAssumptions', result.assumptions],
+    ] as const;
+    setNotes(sections.filter(([, rows]) => rows.length).map(([label, rows]) => t(label) + '\n• ' + rows.join('\n• ')).join('\n\n'));
+    updateCosts({
+      labour: String(Math.round(result.labour_lkr * 100) / 100),
+      transport: String(Math.round(result.transport_lkr * 100) / 100),
+      materials: result.materials.map((item) => ({ name: item.name, cost: String(Math.round(item.cost_lkr * 100) / 100) })),
+    });
+  }
+
+  function discardQuote() {
+    if (!original.current) return;
+    setPrice(original.current.price);
+    setDetails(original.current.details);
+    setDuration(original.current.duration);
+    setNotes(original.current.notes);
+    original.current = null;
+    setCosts(undefined);
+  }
 
   function submit() {
     const amount = price.trim().replace(',', '.');
+    const depositAmount = deposit.trim().replace(',', '.');
     const minutes = duration.trim();
+    const badCosts = costs && (!validMoney(costs.labour) || !validMoney(costs.transport)
+      || costs.materials.some((item) => !item.name.trim() || !validMoney(item.cost)));
+    const costNotes = costs ? [
+      t('aiEstimateNotice'),
+      t('aiLabour') + ' — LKR ' + costs.labour,
+      ...costs.materials.map((item) => item.name.trim() + ' — LKR ' + item.cost),
+      t('aiTransport') + ' — LKR ' + costs.transport,
+    ].join('\n') : '';
+    const finalNotes = [notes.trim(), costNotes].filter(Boolean).join('\n\n');
 
     const schedule =
       date.trim() || time.trim()
@@ -903,26 +1082,34 @@ function QuotationComposer({
       !/^\d{1,8}(?:\.\d{1,2})?$/.test(amount) ||
       Number(amount) <= 0 ||
       !details.trim() ||
+      details.trim().length > 4000 || finalNotes.length > 4000 || Boolean(badCosts) ||
       !/^\d{1,6}$/.test(minutes) ||
       Number(minutes) < 1 ||
       Number(minutes) > 525600;
+    const badDeposit = paymentsEnabled && (
+      !/^\d{1,8}(?:\.\d{1,2})?$/.test(depositAmount) ||
+      Number(depositAmount) <= 0 || Number(depositAmount) >= Number(amount)
+    );
 
     setInvalid(badTerms);
+    setDepositInvalid(badDeposit);
     setScheduleInvalid(badSchedule);
 
-    if (badTerms || badSchedule) return;
+    if (badTerms || badDeposit || badSchedule) return;
 
     void onSubmit({
       total_lkr: Number(amount),
       work_description: details.trim(),
       duration_minutes: Number(minutes),
       proposed_schedule: schedule,
-      notes: notes.trim() || null,
+      notes: finalNotes || null,
+      ...(paymentsEnabled ? { deposit_lkr: Number(depositAmount) } : {}),
     });
   }
 
   return (
-    <View style={styles.quoteComposer}>
+    <ScrollView style={styles.quoteComposer} contentContainerStyle={styles.aiSheet}
+      nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.quoteComposerHeader}>
         <Text style={styles.quoteComposerTitle}>
           {t(
@@ -950,6 +1137,32 @@ function QuotationComposer({
           tone="info"
         />
       ) : null}
+      <Button label={t(costs ? 'aiRegenerate' : 'aiGenerateQuote')} variant="outline"
+        loading={generating} disabled={Boolean(pending)} onPress={() => void generateQuote()} />
+      <Text style={styles.aiHint}>{t('aiQuotePrivacy')}</Text>
+      {costs ? <>
+        <StatusBanner tone="info" message={t('aiEstimateNotice')} />
+        <Input label={t('aiLabour')} value={costs.labour} keyboardType="decimal-pad"
+          onChangeText={(labour) => updateCosts({ ...costs, labour })} />
+        <Input label={t('aiTransport')} value={costs.transport} keyboardType="decimal-pad"
+          onChangeText={(transport) => updateCosts({ ...costs, transport })} />
+        <Text style={styles.quoteComposerTitle}>{t('aiMaterials')}</Text>
+        {costs.materials.map((item, index) => (
+          <View key={index} style={styles.quoteFields}>
+            <Input label={t('aiMaterialName')} value={item.name} maxLength={150} onChangeText={(name) => {
+              updateCosts({ ...costs, materials: costs.materials.map((row, at) => at === index ? { ...row, name } : row) });
+            }} />
+            <Input label={t('aiMaterialCost')} value={item.cost} keyboardType="decimal-pad" onChangeText={(cost) => {
+              updateCosts({ ...costs, materials: costs.materials.map((row, at) => at === index ? { ...row, cost } : row) });
+            }} />
+            <Button label={t('aiRemoveItem')} variant="ghost"
+              onPress={() => updateCosts({ ...costs, materials: costs.materials.filter((_, at) => at !== index) })} />
+          </View>
+        ))}
+        <Button label={t('aiAddItem')} variant="outline" disabled={costs.materials.length >= 12}
+          onPress={() => updateCosts({ ...costs, materials: [...costs.materials, { name: '', cost: '0' }] })} />
+        <Button label={t('aiDiscard')} variant="ghost" disabled={generating} onPress={discardQuote} />
+      </> : null}
 
       <View style={styles.quoteFields}>
         <TextInput
@@ -962,6 +1175,20 @@ function QuotationComposer({
           editable={!pending}
           style={styles.quoteInput}
         />
+
+        {paymentsEnabled ? (
+          <TextInput
+            value={deposit}
+            onChangeText={setDeposit}
+            placeholder={t('directFixedDeposit')}
+            accessibilityLabel={t('directFixedDeposit')}
+            placeholderTextColor={Colors.textMuted}
+            keyboardType="decimal-pad"
+            maxLength={11}
+            editable={!pending}
+            style={styles.quoteInput}
+          />
+        ) : null}
 
         <TextInput
           value={details}
@@ -1039,6 +1266,7 @@ function QuotationComposer({
           tone="error"
         />
       ) : null}
+      {depositInvalid ? <StatusBanner message={t('directInvalidDeposit')} tone="error" /> : null}
 
       {scheduleInvalid ? (
         <StatusBanner
@@ -1052,7 +1280,7 @@ function QuotationComposer({
           label={t('cancel')}
           variant="outline"
           fullWidth={false}
-          disabled={Boolean(pending)}
+          disabled={Boolean(pending) || generating}
           onPress={onClose}
         />
 
@@ -1060,12 +1288,12 @@ function QuotationComposer({
           label={t('directSubmitQuote')}
           fullWidth={false}
           loading={pending === 'submit_quotation'}
-          disabled={Boolean(pending)}
+          disabled={Boolean(pending) || generating}
           onPress={submit}
           style={styles.quoteComposerSubmit}
         />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -1417,13 +1645,13 @@ const styles = StyleSheet.create({
   },
 
   quoteActions: {
-    flexDirection: 'row',
     gap: Spacing.sm,
   },
 
   quoteActionButton: {
-    flex: 1,
-    height: 46,
+    height: 'auto',
+    minHeight: 44,
+    paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.sm,
   },
 
@@ -1439,16 +1667,18 @@ const styles = StyleSheet.create({
   },
 
   quoteComposer: {
-    padding: Spacing.md,
     marginHorizontal: Spacing.lg,
     marginBottom: Spacing.sm,
     borderRadius: Radii.card,
     borderWidth: 1,
     borderColor: Colors.accentBorder,
     backgroundColor: Colors.surface,
-    gap: Spacing.sm,
+    flexGrow: 0,
     maxHeight: '52%',
   },
+  aiSheet: { padding: Spacing.md, gap: Spacing.sm },
+  aiHint: { color: Colors.textSecondary, fontFamily: Typography.fonts.bodyRegular, fontSize: Typography.sizes.caption },
+  aiLink: { color: Colors.primary, fontFamily: Typography.fonts.bodySemiBold, fontSize: Typography.sizes.micro, paddingVertical: Spacing.xs },
 
   quoteComposerHeader: {
     flexDirection: 'row',

@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  type AppNotification,
   DEFAULT_ADDRESSES,
   DEFAULT_CARDS,
   accountStorageKey,
@@ -9,7 +8,6 @@ import {
   getRecentContactIds,
   getSavedAddresses,
   getSavedCards,
-  SAMPLE_NOTIFICATIONS,
   saveActiveAddressId,
   saveRecentContactIds,
   saveSavedAddresses,
@@ -498,11 +496,6 @@ interface AppStateContextValue {
   updateCard: (id: string, patch: Partial<Omit<SavedCard, 'id'>>) => Promise<void>;
   removeCard: (id: string) => Promise<void>;
 
-  notifications: AppNotification[];
-  unreadNotificationCount: number;
-  markAllNotificationsRead: () => void;
-  markNotificationRead: (id: string) => void;
-  dismissNotification: (id: string) => void;
 
   recentWorkers: Worker[];
   addRecentContact: (workerId: string) => Promise<void>;
@@ -571,7 +564,6 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(DEFAULT_ADDRESSES);
   const [activeAddressId, setActiveAddressId] = useState<string>(DEFAULT_ADDRESSES[0].id);
   const [savedCards, setSavedCards] = useState<SavedCard[]>(DEFAULT_CARDS);
-  const [notifications, setNotifications] = useState<AppNotification[]>(SAMPLE_NOTIFICATIONS);
   const [recentContactIds, setRecentContactIds] = useState<string[]>([]);
   const [jobs, setJobs] = useState<CustomerJobItem[]>(INITIAL_JOBS);
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
@@ -750,18 +742,6 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
     },
     [profileId, savedCards]
   );
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
-
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
-  }, []);
-
-  const dismissNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-  }, []);
 
   const addRecentContact = useCallback(
     async (workerId: string) => {
@@ -1293,11 +1273,6 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
     [jobs, persistJobs]
   );
 
-  const unreadNotificationCount = useMemo(
-    () => notifications.filter((n) => n.unread).length,
-    [notifications]
-  );
-
   const unreadChatCount = useMemo(
     () => threads.reduce((acc, t) => acc + t.unread, 0),
     [threads]
@@ -1319,11 +1294,6 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       addCard,
       updateCard,
       removeCard,
-      notifications,
-      unreadNotificationCount,
-      markAllNotificationsRead,
-      markNotificationRead,
-      dismissNotification,
       recentWorkers,
       addRecentContact,
       jobs,
@@ -1361,14 +1331,10 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       deleteGig,
       cancelBooking,
       jobs,
-      markAllNotificationsRead,
-      markNotificationRead,
-      dismissNotification,
       markThreadRead,
       acceptGigOffer,
       marketplaceError,
       marketplaceLoading,
-      notifications,
       openOrCreateThreadForWorker,
       recentWorkers,
       refreshMarketplace,
@@ -1383,7 +1349,6 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       submitReview,
       threads,
       unreadChatCount,
-      unreadNotificationCount,
       workers,
     ]
   );

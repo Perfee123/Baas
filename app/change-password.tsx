@@ -68,7 +68,7 @@ export default function ChangePasswordScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/account-security');
+      router.replace(profile?.role === 'worker' ? '/(worker)/worker-profile' : '/account-security');
     }
   };
 

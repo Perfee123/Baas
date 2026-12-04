@@ -30,6 +30,7 @@ import {
   Star,
 } from 'lucide-react-native';
 import { useResolvedWorker } from '@/components/marketplace/WorkerProfileModal';
+import { useWorkerHiringAvailability } from '@/components/marketplace/useWorkerHiringAvailability';
 import { HomeMap } from '@/components/ui/HomeMap';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
@@ -93,6 +94,7 @@ export default function WorkerDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const { language, t } = useLanguage();
   const { worker, isResolving } = useResolvedWorker(id);
+  const hiring = useWorkerHiringAvailability(worker?.id);
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -314,7 +316,7 @@ export default function WorkerDetailScreen() {
                 </Text>
               )}
             </View>
-            {worker.is_available ? <View style={styles.onlineDot} /> : null}
+            {hiring.data ? <View style={styles.onlineDot} /> : null}
           </Animated.View>
 
           {/* Name + Verified + Pills */}
@@ -519,9 +521,10 @@ export default function WorkerDetailScreen() {
           </Text>
         </Pressable>
 
-        <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
+        <Pressable onPress={handleBook} disabled={hiring.data !== true}
+          style={[styles.bookCtaBtn, hiring.data !== true && { opacity: 0.65 }]}>
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
-            {t('bookNow')}
+            {t(hiring.loading ? 'loadingText' : hiring.data ? 'bookNow' : 'directWorkerUnavailable')}
           </Text>
         </Pressable>
       </View>

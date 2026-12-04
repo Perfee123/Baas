@@ -46,12 +46,14 @@ import {
 import type {
   DirectBookingAction,
   DirectBookingSnapshot,
+  SimulatedPaymentStage,
 } from '@/types/database';
 
 import {
   useDirectBookingAction,
   useFocusedBookingQuery,
 } from './useDirectBookings';
+import { DirectBookingPayments } from './DirectBookingPayments';
 
 const eventLabels = {
   request_created: 'directSent',
@@ -64,6 +66,8 @@ const eventLabels = {
   start_work: 'directInProgress',
   finish_work: 'directAwaitingConfirmation',
   confirm_work: 'directAwaitingBalance',
+  simulated_deposit_succeeded: 'directDepositPaid',
+  simulated_balance_succeeded: 'directBalancePaid',
 } satisfies Record<
   DirectBookingSnapshot['events'][number]['action'],
   TranslationKey
@@ -71,23 +75,28 @@ const eventLabels = {
 
 export function DirectBookingDetails({
   id,
+  initialPayment,
 }: {
   id: string;
+  initialPayment?: SimulatedPaymentStage;
 }) {
   const { sessionId } = useAuth();
 
   return (
     <ScopedDetails
-      key={`${sessionId}:${id}`}
+      key={`${sessionId}:${id}:${initialPayment ?? ''}`}
       id={id}
+      initialPayment={initialPayment}
     />
   );
 }
 
 function ScopedDetails({
   id,
+  initialPayment,
 }: {
   id: string;
+  initialPayment?: SimulatedPaymentStage;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -351,9 +360,9 @@ function ScopedDetails({
               ) : null}
 
               {/* DEPOSIT STATUS */}
-              {awaitingDeposit ? (
+              {awaitingDeposit && !data.payment ? (
                 <StatusBanner
-                  message={t('directDepositPendingInfo')}
+                  message={t('directSimulatedPaymentsUnavailable')}
                   tone="info"
                 />
               ) : null}
@@ -468,6 +477,17 @@ function ScopedDetails({
                     'directConfirmWork'
                   )
                 : null}
+
+              {data.payment ? (
+                <DirectBookingPayments
+                  id={id}
+                  status={job.status}
+                  payment={data.payment}
+                  canPay={profile?.role === 'customer' && profile.id === job.customer_id}
+                  initialStage={initialPayment}
+                  refreshBooking={refresh}
+                />
+              ) : null}
 
               {/* REQUEST HISTORY */}
               <Text style={styles.heading}>

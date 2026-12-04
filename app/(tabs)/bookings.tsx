@@ -36,6 +36,7 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
+import { bookingCardStyles } from '@/components/marketplace/bookingCardStyles';
 import { BookingStageTracker } from '@/components/marketplace/BookingStageTracker';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
@@ -80,14 +81,10 @@ export default function BookingsScreen() {
   const [comment, setComment] = useState('');
   const [tipLkr, setTipLkr] = useState(200);
 
-  const cancelledCount = useMemo(
-    () => jobs.filter((j) => j.status === 'cancelled').length,
-    [jobs]
-  );
-
   const visibleJobs = useMemo(() => {
     return jobs.filter((job) => {
       if (segment === 'gigs') return job.bookingType === 'public_post' && job.status === 'open';
+      if (job.id.startsWith('job-demo-')) return false;
       if (segment === 'completed') {
         return showCancelledOnly ? job.status === 'cancelled' : job.status === 'completed';
       }
@@ -99,19 +96,20 @@ export default function BookingsScreen() {
     });
   }, [jobs, segment, showCancelledOnly]);
 
-  const sectionSummaryText = useMemo(() => {
-    const count = visibleJobs.length;
-    if (segment === 'gigs') {
-      return t('youGotGigsSummary').replace('{count}', String(count));
-    }
-    if (segment === 'completed') {
-      if (showCancelledOnly) {
-        return t('youGotCancelledSummary').replace('{count}', String(count));
-      }
-      return t('youGotCompletedSummary').replace('{count}', String(count));
-    }
-    return t('youGotActiveSummary').replace('{count}', String(count));
-  }, [segment, showCancelledOnly, t, visibleJobs.length]);
+  const emptyJobs = (
+    <Card surface="secondary" radius="lg" padding="lg" style={styles.emptyCard}>
+      <View style={styles.iconBadge}>
+        <CalendarCheck size={28} color={Colors.primaryBright} strokeWidth={2} />
+      </View>
+      <Text style={styles.emptyTitle}>{t('noJobsTitle')}</Text>
+      <Text style={styles.emptyBody}>{t('noJobsBody')}</Text>
+      <Button
+        label={segment === 'gigs' ? t('postAGig') : t('explorePros')}
+        onPress={() => router.push(segment === 'gigs' ? '/post-gig' : '/(tabs)')}
+        style={styles.ctaBtn}
+      />
+    </Card>
+  );
 
   const matchingOffers = useMemo(() => {
     if (!offersGig) return [];
@@ -264,41 +262,45 @@ export default function BookingsScreen() {
           />
         </View>
 
-        {segment !== 'gigs' ? <DirectBookingList list={segment === 'completed' ? 'closed' : 'active'} /> : null}
+        {segment !== 'active' ? (
+          <View style={styles.sectionSummaryBar}>
+            {segment === 'gigs' ? (
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.sectionSummaryText}>
+                {t('youGotGigsSummary').replace('{count}', String(visibleJobs.length))}
+              </Text>
+            ) : null}
 
-        {/* Section Count Summary + Completed Declined/Cancelled Toggle */}
-        <View style={styles.sectionSummaryBar}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.sectionSummaryText}>
-            {sectionSummaryText}
-          </Text>
-
-          {segment === 'completed' ? (
-            <Pressable
-              onPress={() => {
-                hapticSelect();
-                setShowCancelledOnly((v) => !v);
-              }}
-              style={[
-                styles.cancelledTogglePill,
-                showCancelledOnly && styles.cancelledTogglePillActive,
-              ]}>
-              <AlertTriangle
-                size={12}
-                color={showCancelledOnly ? Colors.textInverse : Colors.danger}
-              />
-              <Text
-                numberOfLines={1}
+            {segment === 'completed' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: showCancelledOnly }}
+                onPress={() => {
+                  hapticSelect();
+                  setShowCancelledOnly((v) => !v);
+                }}
                 style={[
+                  styles.cancelledTogglePill,
+                  showCancelledOnly && styles.cancelledTogglePillActive,
+                ]}>
+                <AlertTriangle size={12} color={showCancelledOnly ? Colors.textInverse : Colors.danger} />
+                <Text numberOfLines={1} style={[
                   styles.cancelledToggleText,
                   showCancelledOnly && styles.cancelledToggleTextActive,
                 ]}>
-                {showCancelledOnly
-                  ? t('showingCancelledBtn')
-                  : `${t('showCancelledBtn')} (${cancelledCount})`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+                  {t(showCancelledOnly ? 'showingCancelledBtn' : 'showCancelledBtn')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {segment !== 'gigs' ? (
+          <DirectBookingList
+            list={segment === 'active' ? 'active' : showCancelledOnly ? 'cancelled' : 'completed'}
+            bookingCards
+            emptyState={visibleJobs.length === 0 ? emptyJobs : undefined}
+          />
+        ) : null}
 
         {gigFeedback && segment === 'gigs' ? (
           <View style={styles.gigFeedbackBanner}>
@@ -307,20 +309,7 @@ export default function BookingsScreen() {
           </View>
         ) : null}
 
-        {visibleJobs.length === 0 ? (
-          <Card surface="secondary" radius="lg" padding="lg" style={styles.emptyCard}>
-            <View style={styles.iconBadge}>
-              <CalendarCheck size={28} color={Colors.primaryBright} strokeWidth={2} />
-            </View>
-            <Text style={styles.emptyTitle}>{t('noJobsTitle')}</Text>
-            <Text style={styles.emptyBody}>{t('noJobsBody')}</Text>
-            <Button
-              label={segment === 'gigs' ? t('postAGig') : t('explorePros')}
-              onPress={() => router.push(segment === 'gigs' ? '/post-gig' : '/(tabs)')}
-              style={styles.ctaBtn}
-            />
-          </Card>
-        ) : (
+        {visibleJobs.length === 0 ? (segment === 'gigs' ? emptyJobs : null) : (
           <View style={styles.list}>
             {visibleJobs.map((job) => {
               const isPaid =
@@ -370,21 +359,21 @@ export default function BookingsScreen() {
                   key={job.id}
                   onPress={isDetailClickable ? () => openJobDetail(job) : undefined}
                   style={({ pressed }) => [
-                    styles.jobCard,
+                    bookingCardStyles.jobCard,
                     isDetailClickable && pressed && { opacity: 0.94 },
                   ]}>
-                  <View style={styles.jobTopLine}>
-                    <Text numberOfLines={1} style={styles.jobTitle}>
+                  <View style={bookingCardStyles.jobTopLine}>
+                    <Text numberOfLines={1} style={bookingCardStyles.jobTitle}>
                       {job.title}
                     </Text>
-                    <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
-                      <Text style={[styles.statusBadgeText, { color: badgeText }]}>
+                    <View style={[bookingCardStyles.statusBadge, { backgroundColor: badgeBg }]}>
+                      <Text style={[bookingCardStyles.statusBadgeText, { color: badgeText }]}>
                         {badgeLabel}
                       </Text>
                     </View>
                   </View>
 
-                  <Text style={styles.jobDesc} numberOfLines={2}>
+                  <Text style={bookingCardStyles.jobDesc} numberOfLines={2}>
                     {job.description}
                   </Text>
 
@@ -397,36 +386,36 @@ export default function BookingsScreen() {
                     </View>
                   ) : null}
 
-                  <View style={styles.metaChipsRow}>
-                    <View style={styles.metaChip}>
+                  <View style={bookingCardStyles.metaChipsRow}>
+                    <View style={bookingCardStyles.metaChip}>
                       <Tag size={12} color={Colors.textSecondary} />
-                      <Text style={styles.metaChipText}>{job.categoryName}</Text>
+                      <Text style={bookingCardStyles.metaChipText}>{job.categoryName}</Text>
                     </View>
-                    <View style={styles.metaChip}>
+                    <View style={bookingCardStyles.metaChip}>
                       <MapPin size={12} color={Colors.textSecondary} />
-                      <Text numberOfLines={1} style={styles.metaChipText}>
+                      <Text numberOfLines={1} style={bookingCardStyles.metaChipText}>
                         {job.address}
                       </Text>
                     </View>
                   </View>
 
-                  <View style={styles.budgetRow}>
+                  <View style={bookingCardStyles.budgetRow}>
                     <View>
-                      <Text style={styles.budgetLabel}>
+                      <Text style={bookingCardStyles.budgetLabel}>
                         {job.budgetLkr ? t('budgetLabelShort') : t('rateLabelShort')}
                       </Text>
-                      <Text style={styles.budgetVal}>
+                      <Text style={bookingCardStyles.budgetVal}>
                         {job.budgetLkr
                           ? formatLkr(job.budgetLkr + job.priorityBoostLkr)
                           : `${formatLkr(job.hourlyRateLkr)}${t('perHr')}`}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.postedTime}>
+                      <Text style={bookingCardStyles.postedTime}>
                         {job.scheduledDateLabel} • {job.scheduledTimeLabel}
                       </Text>
                       <View style={styles.proInlineRow}>
-                        <Text style={styles.proSub}>{job.workerName}</Text>
+                        <Text style={bookingCardStyles.proSub}>{job.workerName}</Text>
                         {job.status === 'completed' && job.workerId ? (
                           <Pressable
                             onPress={(e) => {
@@ -471,13 +460,13 @@ export default function BookingsScreen() {
                   ) : null}
 
                   {isDetailClickable ? (
-                    <View style={styles.viewDetailRow}>
-                      <Text style={styles.viewDetailText}>{t('viewFullBookingDetails')}</Text>
+                    <View style={bookingCardStyles.viewDetailRow}>
+                      <Text style={bookingCardStyles.viewDetailText}>{t('viewFullBookingDetails')}</Text>
                       <ChevronRight size={14} color={Colors.primaryBright} />
                     </View>
                   ) : null}
 
-                  <View style={styles.actionsStack}>
+                  <View style={bookingCardStyles.actionsStack}>
                     {/* Open Gig: Decide Offers, Edit Gig & Deactivate/Reactivate */}
                     {job.status === 'open' && job.bookingType === 'public_post' ? (
                       <View style={styles.gigActionGroup}>
@@ -567,9 +556,9 @@ export default function BookingsScreen() {
                           e.stopPropagation();
                           openChatForJob(job);
                         }}
-                        style={styles.primaryFullBtn}>
+                        style={bookingCardStyles.primaryFullBtn}>
                         <MessageSquare size={15} color={Colors.textInverse} />
-                        <Text style={styles.primaryFullBtnText}>{t('openChat')}</Text>
+                        <Text style={bookingCardStyles.primaryFullBtnText}>{t('openChat')}</Text>
                       </Pressable>
                     ) : null}
 
@@ -580,9 +569,9 @@ export default function BookingsScreen() {
                           hapticLight();
                           router.push({ pathname: '/checkout', params: { jobId: job.id } });
                         }}
-                        style={styles.outlineFullBtn}>
+                        style={bookingCardStyles.outlineFullBtn}>
                         <CreditCard size={15} color={Colors.primaryBright} />
-                        <Text style={styles.outlineFullBtnText}>{t('proceedToCheckout')}</Text>
+                        <Text style={bookingCardStyles.outlineFullBtnText}>{t('proceedToCheckout')}</Text>
                       </Pressable>
                     ) : null}
 
@@ -593,9 +582,9 @@ export default function BookingsScreen() {
                           hapticLight();
                           setInvoiceJob(job);
                         }}
-                        style={styles.outlineFullBtn}>
+                        style={bookingCardStyles.outlineFullBtn}>
                         <FileText size={15} color={Colors.primaryBright} />
-                        <Text style={styles.outlineFullBtnText}>{t('viewInvoice')}</Text>
+                        <Text style={bookingCardStyles.outlineFullBtnText}>{t('viewInvoice')}</Text>
                       </Pressable>
                     ) : null}
 
@@ -609,9 +598,9 @@ export default function BookingsScreen() {
                             params: { workerId: job.workerId! },
                           });
                         }}
-                        style={styles.outlineFullBtn}>
+                        style={bookingCardStyles.outlineFullBtn}>
                         <RotateCcw size={15} color={Colors.primaryBright} />
-                        <Text style={styles.outlineFullBtnText}>{t('rebook')}</Text>
+                        <Text style={bookingCardStyles.outlineFullBtnText}>{t('rebook')}</Text>
                       </Pressable>
                     ) : null}
 
@@ -1163,47 +1152,6 @@ const styles = StyleSheet.create({
   list: {
     gap: Spacing.md,
   },
-  jobCard: {
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
-    shadowColor: '#0B1324',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  jobTopLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  jobTitle: {
-    flex: 1,
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.body,
-    color: Colors.textPrimary,
-  },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  statusBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10.5,
-    letterSpacing: 0.5,
-  },
-  jobDesc: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    lineHeight: 19,
-  },
   cancelNoteBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1222,63 +1170,11 @@ const styles = StyleSheet.create({
     color: Colors.danger,
     lineHeight: 17,
   },
-  metaChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginTop: 2,
-  },
-  metaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    maxWidth: '100%',
-  },
-  metaChipText: {
-    fontFamily: Typography.fonts.bodyMedium,
-    fontSize: 11.5,
-    color: Colors.textSecondary,
-    flexShrink: 1,
-  },
-  budgetRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.surfaceMuted,
-  },
-  budgetLabel: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11,
-    color: Colors.textMuted,
-  },
-  budgetVal: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 16,
-    color: Colors.textPrimary,
-  },
-  postedTime: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11,
-    color: Colors.textMuted,
-  },
   proInlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginTop: 2,
-  },
-  proSub: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.primaryBright,
   },
   inlineChatChip: {
     width: 24,
@@ -1321,52 +1217,6 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11.5,
     color: Colors.success,
-  },
-  viewDetailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 3,
-    paddingTop: 2,
-  },
-  viewDetailText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.primaryBright,
-  },
-  actionsStack: {
-    gap: Spacing.sm,
-    marginTop: 4,
-  },
-  primaryFullBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 44,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.primaryBright,
-  },
-  primaryFullBtnText: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textInverse,
-  },
-  outlineFullBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 42,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-    backgroundColor: Colors.surfaceTint,
-  },
-  outlineFullBtnText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.primary,
   },
   completedBtnsGroup: {
     gap: Spacing.sm,
