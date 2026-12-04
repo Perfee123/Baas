@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { LocationSheet } from '@/components/home/LocationSheet';
+import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
@@ -42,7 +43,8 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { createDirectBooking, parseBookingSchedule, uploadIssuePhoto } from '@/lib/directBookings';
+import { backendErrorCode, isMissingBackendFeature } from '@/lib/backendErrors';
+import { createDirectBooking, findActiveWorkerBooking, getDirectBooking, parseBookingSchedule, uploadIssuePhoto } from '@/lib/directBookings';
 import { supabase } from '@/lib/supabase';
 import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
@@ -130,12 +132,12 @@ function buildMonthCells(year: number, monthIndex: number) {
 }
 
 export default function BookServiceScreen() {
-  const { workerId } = useLocalSearchParams<{ workerId?: string }>();
+  const { workerId, fromChat } = useLocalSearchParams<{ workerId?: string; fromChat?: string }>();
   const { sessionId } = useAuth();
-  return <BookServiceForm key={`${sessionId}:${workerId}`} workerId={workerId} />;
+  return <BookServiceForm key={`${sessionId}:${workerId}:${fromChat}`} workerId={workerId} fromChat={fromChat === '1'} />;
 }
 
-function BookServiceForm({ workerId }: { workerId?: string }) {
+function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
@@ -144,6 +146,19 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
   const scrollRef = useRef<ScrollView>(null);
   const submission = useRef<{ key: string; signature: string; uploaded: Set<string> } | null>(null);
   const submittingRef = useRef(false);
+  const customerId = profile?.id;
+  const readSupport = useCallback(async () => {
+    // This read uses a sentinel UUID and cannot create a booking or access another account's data.
+    await getDirectBooking(client, '00000000-0000-0000-0000-000000000000');
+    const conversationId = fromChat && workerId && customerId
+      ? await findActiveWorkerBooking(client, customerId, workerId) : null;
+    return { conversationId };
+  }, [client, customerId, fromChat, workerId]);
+  const bookingSupport = useFocusedBookingQuery(readSupport, 0);
+  const conversationId = bookingSupport.data?.conversationId;
+  useEffect(() => {
+    if (conversationId) router.replace({ pathname: '/chat/[id]', params: { id: conversationId, direct: '1' } });
+  }, [conversationId, router]);
 
   const upcomingDays = useMemo(() => buildThirtyDays(), []);
   const selectableDayMap = useMemo(
@@ -357,7 +372,7 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
   };
 
   const handleConfirm = async () => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || !bookingSupport.data) return;
     Keyboard.dismiss();
     setSubmitError(null);
     const nextDateErr = !selectedDay ? t('errSelectDate') : null;
@@ -406,8 +421,8 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
         try {
           if (!attempt.uploaded.has(path)) await uploadIssuePhoto(client, path, photo);
           attempt.uploaded.add(path);
-        } catch {
-          setSubmitError(t('directPhotoFailed'));
+        } catch (error) {
+          setSubmitError(t(backendErrorCode(error) === 'NoSuchBucket' ? 'directPhotoStorageUnavailable' : 'directPhotoFailed'));
           return;
         }
         issuePhotos.push(path);
@@ -418,15 +433,15 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
       });
       hapticSuccess();
       setConfirmedThreadId(id);
-    } catch {
-      setSubmitError(t('directCreateFailed'));
+    } catch (error) {
+      setSubmitError(t(isMissingBackendFeature(error) ? 'directBackendUnavailable' : 'directCreateFailed'));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
-  if (loading) {
+  if (loading || conversationId || (fromChat && bookingSupport.loading)) {
     return (
       <View style={[styles.loadingScreen, { paddingTop: insets.top }]}>
         <ConstructionLoader message={t('loadingText')} />
@@ -521,7 +536,8 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
         <Pressable
           onPress={() => {
             hapticLight();
-            router.back();
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)/explore');
           }}
           style={styles.backBtn}
           hitSlop={8}>
@@ -545,6 +561,13 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <StatusBanner message={submitError} />
+          {bookingSupport.failed ? <>
+            <StatusBanner message={t(bookingSupport.unavailable ? 'directBackendUnavailable' : 'directReadFailed')} tone="info" />
+            <Button label={t('retry')} variant="outline" loading={bookingSupport.refreshing}
+              onPress={() => void bookingSupport.refresh(true)} />
+          </> : null}
+          {fromChat && bookingSupport.data && !conversationId
+            ? <StatusBanner message={t('directChatNeedsRequest')} tone="info" /> : null}
           {/* Worker Summary Card */}
           {worker ? (
             <View style={styles.workerCard}>
@@ -975,8 +998,8 @@ function BookServiceForm({ workerId }: { workerId?: string }) {
 
           <Pressable
             onPress={() => void handleConfirm()}
-            disabled={submitting}
-            style={styles.confirmFullBtn}>
+            disabled={submitting || !bookingSupport.data}
+            style={[styles.confirmFullBtn, !bookingSupport.data && { opacity: 0.5 }]}>
             <Text style={styles.confirmFullBtnText}>{t('directSendRequest')}</Text>
             <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />
           </Pressable>

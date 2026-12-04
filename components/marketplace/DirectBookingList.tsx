@@ -29,7 +29,7 @@ function ScopedList({ list, chat, showEmpty, search }: {
   const router = useRouter();
   const [limit, setLimit] = useState(20);
   const read = useCallback(() => listDirectBookings(client, list, limit), [client, list, limit]);
-  const { data, failed, loading, refresh } = useFocusedBookingQuery(read);
+  const { data, failed, unavailable, loading, refreshing, refresh } = useFocusedBookingQuery(read);
   const searchText = search.trim().toLocaleLowerCase();
   const matches = data?.bookings.filter((booking) => !searchText || [
     booking.title, booking.request_worker_name, booking.issue_description, booking.area,
@@ -43,8 +43,8 @@ function ScopedList({ list, chat, showEmpty, search }: {
       {loading ? <ActivityIndicator color={Colors.primaryBright} accessibilityLabel={t('loadingText')} /> : null}
       {failed ? (
         <>
-          <StatusBanner message={t('directReadFailed')} tone="error" />
-          <Button label={t('retry')} variant="outline" onPress={() => void refresh(true)} />
+          <StatusBanner message={t(unavailable ? 'directBackendUnavailable' : 'directReadFailed')} tone="error" />
+          <Button label={t('retry')} variant="outline" loading={refreshing} onPress={() => void refresh(true)} />
         </>
       ) : null}
       {showEmpty && data && matches.length === 0 ? (

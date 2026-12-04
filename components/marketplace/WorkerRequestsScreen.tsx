@@ -16,6 +16,7 @@ export const WorkerApplicationContext = createContext<{
   data?: WorkerApplication | null;
   loading: boolean;
   failed: boolean;
+  unavailable: boolean;
   refresh: () => Promise<void>;
 } | null>(null);
 
@@ -28,7 +29,7 @@ export function WorkerRequestsScreen({ title, list, chat, home }: {
   const insets = useSafeAreaInsets();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [editing, setEditing] = useState<WorkerApplication | null>(null);
+  const [editing, setEditing] = useState<WorkerApplication | null>();
   const [saved, setSaved] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
@@ -60,8 +61,8 @@ export function WorkerRequestsScreen({ title, list, chat, home }: {
     }
   }
 
-  if (editing) return <WorkerRegistrationForm application={editing} onBack={() => setEditing(null)}
-    onSaved={() => { setEditing(null); setSaved(true); void application?.refresh(); }} />;
+  if (editing !== undefined) return <WorkerRegistrationForm application={editing ?? undefined} onBack={() => setEditing(undefined)}
+    onSaved={() => { setEditing(undefined); setSaved(true); void application?.refresh(); }} />;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + Spacing.xl }]}>
@@ -80,10 +81,13 @@ export function WorkerRequestsScreen({ title, list, chat, home }: {
       {saved ? <StatusBanner message={t('directActionSaved')} tone="success" /> : null}
       {application?.loading ? <Text style={styles.name}>{t('loadingText')}</Text> : null}
       {application?.failed ? <>
-        <StatusBanner message={t('workerStatusFailed')} />
+        <StatusBanner message={t(application.unavailable ? 'workerRegistrationUnavailable' : 'workerStatusFailed')} />
         <Button label={t('retry')} variant="outline" onPress={() => void application.refresh()} />
       </> : null}
-      {application?.data === null ? <StatusBanner message={t('workerRecordUnavailable')} tone="info" /> : null}
+      {home && application?.data === null ? <>
+        <StatusBanner message={t('workerRecordUnavailable')} tone="info" />
+        <Button label={t('workerCompleteProfile')} variant="outline" onPress={() => setEditing(null)} />
+      </> : null}
       {home && worker ? <>
         <StatusBanner message={t(worker.verification === 'approved' ? 'workerApproved' : worker.verification === 'rejected'
           ? 'workerRejected' : 'workerPending')} tone={worker.verification === 'approved' ? 'success' : 'info'} />

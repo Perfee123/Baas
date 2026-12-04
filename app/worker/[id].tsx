@@ -34,7 +34,6 @@ import { HomeMap } from '@/components/ui/HomeMap';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
 import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import { formatLkr } from '@/utils/validation';
@@ -93,7 +92,6 @@ export default function WorkerDetailScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
   const { worker, isResolving } = useResolvedWorker(id);
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
@@ -208,12 +206,8 @@ export default function WorkerDetailScreen() {
     });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: thread.id },
-    });
+  const handleChat = () => {
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   const handleShare = async () => {
@@ -518,7 +512,7 @@ export default function WorkerDetailScreen() {
 
       {/* Sticky Bottom CTA Bar (Rounded Pill Chat + Book Now) */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 10) }]}>
-        <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+        <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
           <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
             {t('chatLabel')}

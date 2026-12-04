@@ -79,8 +79,9 @@ export function WorkerRegistrationForm({ application, onBack, onSaved }: {
       await saveWorkerRegistration({ fullName: cleanName, phone: toSriLankaE164(phone), workArea: cleanArea,
         hourlyRate: Number(amount), bio: cleanBio, categoryIds: activeSelection, avatarUri: photo });
       onSaved?.();
-    } catch {
-      setError(t('authSaveProfileError'));
+    } catch (error) {
+      setError(error instanceof Error && error.message === t('workerRegistrationUnavailable')
+        ? error.message : t('authSaveProfileError'));
     } finally {
       inFlight.current = false;
       setSaving(false);

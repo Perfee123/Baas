@@ -37,7 +37,7 @@ function ScopedDetails({ id }: { id: string }) {
   const { t, language } = useLanguage();
   const { client, profile } = useAuth();
   const read = useCallback(() => getDirectBooking(client, id), [client, id]);
-  const { data, failed, loading, refreshing, refresh } = useFocusedBookingQuery(read);
+  const { data, failed, unavailable, loading, refreshing, refresh } = useFocusedBookingQuery(read);
   const { run, pending, feedback } = useDirectBookingAction(id, refresh);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [showQuote, setShowQuote] = useState(false);
@@ -80,7 +80,7 @@ function ScopedDetails({ id }: { id: string }) {
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xl + keyboardHeight }]}>
           {loading ? <ConstructionLoader message={t('loadingText')} /> : null}
           {failed ? <>
-            <StatusBanner message={t('directReadFailed')} />
+            <StatusBanner message={t(unavailable ? 'directBackendUnavailable' : 'directReadFailed')} />
             <Button label={t('retry')} variant="outline" onPress={() => void refresh(true)} />
           </> : null}
           {data === null ? <StatusBanner message={t('directUnavailable')} tone="info" /> : null}

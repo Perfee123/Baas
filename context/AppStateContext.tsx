@@ -797,9 +797,9 @@ function nowTimeLabel(): string {
 }
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const { profile } = useAuth();
+  const { profile, sessionId } = useAuth();
   const profileId = profile?.id ?? 'guest';
-  return <ScopedAppStateProvider key={profileId} profileId={profileId}>{children}</ScopedAppStateProvider>;
+  return <ScopedAppStateProvider key={`${sessionId ?? 'guest'}:${profileId}`} profileId={profileId}>{children}</ScopedAppStateProvider>;
 }
 
 function ScopedAppStateProvider({ children, profileId }: { children: React.ReactNode; profileId: string }) {

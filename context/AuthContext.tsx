@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 import { useAuth as useClerkAuth, useClerk, useUser } from '@clerk/expo';
 import { isLikelyNetworkError, useNetworkStatus } from '@/components/ui/NetworkStatus';
 import { useLanguage } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/constants/translations';
+import { backendErrorCode, isMissingBackendFeature, isSessionTokenUnavailable } from '@/lib/backendErrors';
 import { createClerkSupabaseClient } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 import { authDiagnostic } from '@/utils/authDiagnostics';
@@ -59,8 +61,8 @@ async function uploadProfileAvatar(sessionUser: ClerkUser, avatarUri: string) {
 }
 
 type HydrationResult =
-  | { record: Profile; retryable: false }
-  | { record: null; retryable: boolean };
+  | { record: Profile; failure?: undefined }
+  | { record: null; failure: TranslationKey };
 type HydrationRequest = {
   attempt: number;
   pending: boolean;
@@ -77,6 +79,7 @@ interface AuthContextValue {
   isLoading: boolean;
   isProfileLoading: boolean;
   profileLoadFailed: boolean;
+  profileFailure?: TranslationKey;
   canRetryProfile: boolean;
   retryProfile: () => void;
   setRole: (role: BaasRole) => Promise<Profile>;
@@ -88,43 +91,51 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function isTransientProfileError(error: unknown, status?: number): boolean {
-  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  if (isSessionTokenUnavailable(error)) return true;
+  const code = backendErrorCode(error);
   if (code === '42501' || status === 401 || status === 403) return false;
   return (status !== undefined && [408, 500, 502, 503, 504].includes(status))
     || ((status === undefined || status === 0) && isLikelyNetworkError(error));
 }
 
+function profileFailureMessage(error: unknown, status?: number): TranslationKey {
+  if (isMissingBackendFeature(error)) return 'authProfileServiceUnavailable';
+  if (error && typeof error === 'object' && 'message' in error && error.message === 'Profile linking is pending') {
+    return 'authProfileLinkPending';
+  }
+  if (status === 401 || isSessionTokenUnavailable(error)) return 'authSessionExpired';
+  return 'authRefreshProfileError';
+}
+
 async function hydrateProfile(
   client: ReturnType<typeof createClerkSupabaseClient>,
-  onNetworkError: () => void
+  onNetworkError: () => void,
+  isCurrentSession: () => boolean,
 ): Promise<HydrationResult> {
-  try {
+  for (const delay of [0, 400, 1000]) {
+    if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    if (!isCurrentSession()) return { record: null, failure: 'authSessionExpired' };
     const { data, error, status } = await client.rpc('get_or_create_profile').single().retry(false);
     authDiagnostic('supabase.get_or_create_profile', true, {
       error, status, source: 'supabase',
       outcome: error ? 'failed' : data ? 'profile_returned' : 'no_profile_row',
       mappingExists: !error && data ? true : undefined,
     });
-    if (!error && data) {
-      const record = data as Profile;
+    const record = data as Profile | null;
+    if (!error && record && typeof record.id === 'string' && record.id) {
       authDiagnostic('baas.role_and_onboarding', true, {
         mappingExists: true,
         outcome: !record.role_selected ? 'role_required'
           : record.onboarding_completed ? 'onboarding_complete' : 'onboarding_required',
       });
-      return { record, retryable: false };
+      return { record };
     }
-    const retryable = isTransientProfileError(error, status);
-    if (retryable && status === 0) onNetworkError();
-    return { record: null, retryable };
-  } catch (error) {
-    const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
-      ? error.status : undefined;
-    authDiagnostic('baas.profile_hydration', true, { error, status, source: 'supabase' });
-    const retryable = isTransientProfileError(error, status);
-    if (retryable && isLikelyNetworkError(error)) onNetworkError();
-    return { record: null, retryable };
+    if (!isTransientProfileError(error, status) || delay === 1000) {
+      if (isLikelyNetworkError(error)) onNetworkError();
+      return { record: null, failure: profileFailureMessage(error, status) };
+    }
   }
+  return { record: null, failure: 'authRefreshProfileError' };
 }
 
 function profileForScreen(record: Profile, user: ClerkUser): AppProfile {
@@ -150,7 +161,7 @@ function profileForScreen(record: Profile, user: ClerkUser): AppProfile {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const {
-    isLoaded: isAuthLoaded, isSignedIn: rawSignedIn, sessionId, userId: sessionUserId, getToken,
+    isLoaded: isAuthLoaded, isSignedIn: rawSignedIn, sessionId, userId: sessionUserId,
   } = useClerkAuth();
   const { isLoaded: isUserLoaded, user } = useUser();
   const clerk = useClerk();
@@ -160,31 +171,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isSignedIn = Boolean(rawSignedIn);
   const activeSession = isSignedIn ? sessionId : null;
-  const tokenSource = useRef({ clerk, getToken });
-  // Clerk Expo can return a new getToken wrapper on every render.
-  useEffect(() => {
-    tokenSource.current = { clerk, getToken };
-  }, [clerk, getToken]);
-
   const client = useMemo(() => createClerkSupabaseClient(async () => {
-    if (!activeSession) return null;
-    const { clerk, getToken } = tokenSource.current;
-    if (clerk.session?.id !== activeSession) {
-      authDiagnostic('clerk.getToken', true, { outcome: 'session_mismatch_before_token' });
-      return null;
-    }
+    const session = clerk.session;
+    if (!activeSession || session?.id !== activeSession) return null;
     try {
-      const token = await getToken();
-      const sessionMatches = clerk.session?.id === activeSession;
-      authDiagnostic('clerk.getToken', true, {
-        outcome: !sessionMatches ? 'session_changed' : token ? 'token_available' : 'no_token',
-      });
-      return sessionMatches ? token : null;
+      const token = await session.getToken();
+      return clerk.session?.id === activeSession ? token : null;
     } catch (error) {
       authDiagnostic('clerk.getToken', true, { error, source: 'clerk' });
-      throw error;
+      return null;
     }
-  }), [activeSession]);
+  }), [activeSession, clerk]);
 
   const [attempt, setAttempt] = useState(0);
   const [loadedProfile, setLoadedProfile] = useState<(HydrationResult & {
@@ -214,7 +211,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const hydration: HydrationRequest = {
         attempt,
         pending: true,
-        result: hydrateProfile(client, markOfflineSuspected).then((result) => {
+        result: hydrateProfile(client, markOfflineSuspected, () => currentSession.current === activeSession)
+          .catch((): HydrationResult => ({ record: null, failure: 'authRefreshProfileError' })).then((result) => {
           hydration.pending = false;
           if (currentSession.current !== activeSession && requests.current.get(activeSession) === hydration) {
             requests.current.delete(activeSession);
@@ -234,14 +232,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [activeSession, userId, attempt, client, markOfflineSuspected]);
 
-  const canRetryProfile = currentProfile?.retryable === true;
+  const canRetryProfile = Boolean(activeSession && currentProfile?.failure);
   const retryProfile = useCallback(() => {
     if (canRetryProfile && currentSession.current === activeSession) {
       setAttempt((previous) => previous === attempt ? previous + 1 : previous);
     }
   }, [activeSession, attempt, canRetryProfile]);
   const isLoaded = isAuthLoaded && (!isSignedIn || isUserLoaded);
-  const hasMissingClerkUser = isSignedIn && isUserLoaded && (!user?.id || !sessionUserId || !activeSession);
+  const hasMissingClerkUser = isSignedIn && isAuthLoaded && isUserLoaded && (!sessionUser || !activeSession);
   useEffect(() => {
     if (!isLoaded) return;
     authDiagnostic('clerk.user_hydration', Boolean(activeSession), {
@@ -267,32 +265,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       outcome: error ? 'failed' : matchesProfile ? 'role_saved' : 'unexpected_profile_response',
       mappingExists: true,
     });
+    if (role === 'worker' && isMissingBackendFeature(error)) throw new Error(t('workerRegistrationUnavailable'));
     if (error || !record || !matchesProfile || currentSession.current !== activeSession) {
       throw new Error(t('authSaveRoleError'));
     }
-    setLoadedProfile({ session: activeSession, attempt, record, retryable: false });
+    setLoadedProfile({ session: activeSession, attempt, record });
     return record;
   }, [activeSession, attempt, client, currentProfile?.record?.id, t]);
 
   const saveOnboardingProfile = useCallback(async ({
     fullName, phone, homeAddress, avatarUri,
   }: SaveOnboardingProfileInput) => {
-    if (!activeSession || !sessionUser) throw new Error(t('authSessionExpired'));
+    if (!activeSession || !sessionUser || profile?.role !== 'customer' || currentSession.current !== activeSession) {
+      throw new Error(t('authSessionExpired'));
+    }
 
     if (avatarUri && avatarUri !== profile?.avatarUrl && avatarUri !== sessionUser.imageUrl) {
       await uploadProfileAvatar(sessionUser, avatarUri);
     }
+    if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
 
     const { data, error } = await client.rpc('save_customer_profile', {
       profile_name: fullName.trim(),
       profile_phone: phone.trim(),
       profile_address: homeAddress.trim(),
-    }).single();
-    if (error || !data) throw new Error(t('authSaveProfileError'));
-    if (currentSession.current === activeSession) {
-      setLoadedProfile({ session: activeSession, attempt, record: data as Profile, retryable: false });
+    }).single().retry(false);
+    const record = data as Profile | null;
+    if (isMissingBackendFeature(error)) throw new Error(t('authProfileServiceUnavailable'));
+    if (error || record?.id !== profile.id || record.role !== 'customer' || !record.onboarding_completed) {
+      throw new Error(t('authSaveProfileError'));
     }
-  }, [activeSession, attempt, client, profile?.avatarUrl, sessionUser, t]);
+    if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    setLoadedProfile({ session: activeSession, attempt, record });
+  }, [activeSession, attempt, client, profile, sessionUser, t]);
 
   const signOut = useCallback(async () => {
     try {
@@ -303,8 +308,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clerkSignOut, t]);
 
   const saveWorkerRegistration = useCallback(async (input: WorkerRegistration) => {
-    if (!activeSession || !sessionUser || profile?.role !== 'worker') throw new Error(t('authSessionExpired'));
+    if (!activeSession || !sessionUser || profile?.role !== 'worker' || currentSession.current !== activeSession) {
+      throw new Error(t('authSessionExpired'));
+    }
     if (input.avatarUri && input.avatarUri !== profile.avatarUrl && input.avatarUri !== sessionUser.imageUrl) {
+      const { error } = await client.rpc('get_my_worker_profile').retry(false);
+      if (isMissingBackendFeature(error)) throw new Error(t('workerRegistrationUnavailable'));
+      if (error || currentSession.current !== activeSession) throw new Error(t('authSaveProfileError'));
       await uploadProfileAvatar(sessionUser, input.avatarUri);
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
@@ -313,12 +323,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile_name: input.fullName, profile_phone: input.phone, work_area: input.workArea,
       hourly_rate: input.hourlyRate, biography: input.bio, category_ids: input.categoryIds,
       clerk_avatar: image?.startsWith('https://img.clerk.com/') ? image : null,
-    }).single();
-    if (error || !data) throw new Error(t('authSaveProfileError'));
-    if (currentSession.current === activeSession) {
-      setLoadedProfile({ session: activeSession, attempt, record: data as Profile, retryable: false });
+    }).single().retry(false);
+    const record = data as Profile | null;
+    if (isMissingBackendFeature(error)) throw new Error(t('workerRegistrationUnavailable'));
+    if (error || record?.id !== profile.id || record.role !== 'worker' || !record.onboarding_completed) {
+      throw new Error(t('authSaveProfileError'));
     }
-  }, [activeSession, attempt, client, profile?.avatarUrl, profile?.role, sessionUser, t]);
+    if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    setLoadedProfile({ session: activeSession, attempt, record });
+  }, [activeSession, attempt, client, profile, sessionUser, t]);
 
   return (
     <AuthContext.Provider value={{
@@ -331,6 +344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading: !isLoaded,
       isProfileLoading: isSignedIn && !hasMissingClerkUser && !currentProfile,
       profileLoadFailed: hasMissingClerkUser || (isSignedIn && Boolean(currentProfile && !currentProfile.record)),
+      profileFailure: hasMissingClerkUser ? 'authSessionExpired' : currentProfile?.failure,
       canRetryProfile,
       retryProfile,
       setRole,

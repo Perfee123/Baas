@@ -13,6 +13,7 @@ export type BookingMessage = Pick<Message, 'id' | 'sender_role' | 'body' | 'crea
 const photoBucket = 'direct-request-photos';
 const closedStatuses: DirectBookingStatus[] = ['cancelled', 'rejected', 'completed'];
 const messagePageSize = 40;
+const bookingIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 export const bookingStatusLabel = {
   discussing: 'directDiscussing',
@@ -27,6 +28,7 @@ export const bookingStatusLabel = {
 } satisfies Record<DirectBookingStatus, TranslationKey>;
 
 export const isClosedBooking = (status: DirectBookingStatus) => closedStatuses.includes(status);
+export const isBookingId = (id: string) => bookingIdPattern.test(id);
 
 export async function uploadIssuePhoto(
   client: BookingClient, path: string, photo: { uri: string; width: number; height: number },
@@ -71,8 +73,8 @@ export async function createDirectBooking(client: BookingClient, input: {
   appointment: string | null;
   issue_photos: string[];
 }) {
-  const { data, error } = await client.rpc('create_direct_booking', input);
-  if (error || typeof data !== 'string') throw error ?? new Error('Booking was not returned');
+  const { data, error } = await client.rpc('create_direct_booking', input).retry(false);
+  if (error || typeof data !== 'string' || !isBookingId(data)) throw error ?? new Error('Booking was not returned');
   return data;
 }
 
@@ -94,9 +96,19 @@ export async function listDirectBookings(client: BookingClient, list: BookingLis
 }
 
 export async function getDirectBooking(client: BookingClient, id: string) {
-  const { data, error } = await client.rpc('get_direct_booking', { booking: id });
+  if (!isBookingId(id)) return null;
+  const { data, error } = await client.rpc('get_direct_booking', { booking: id }).retry(false);
   if (error) throw error;
   return data as DirectBookingSnapshot | null;
+}
+
+export async function findActiveWorkerBooking(client: BookingClient, customerId: string, workerId: string) {
+  if (!isBookingId(workerId)) return null;
+  const { data, error } = await client.from('jobs').select('id').eq('is_direct_request', true)
+    .eq('customer_id', customerId).eq('worker_id', workerId).not('status', 'in', `(${closedStatuses.join(',')})`)
+    .order('updated_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle().retry(false);
+  if (error) throw error;
+  return data?.id ?? null;
 }
 
 export async function getBookingConversation(client: BookingClient, id: string) {
@@ -128,10 +140,10 @@ export async function listBookingMessages(client: BookingClient, id: string, bef
 
 export async function actOnBooking(client: BookingClient, id: string, mutationId: string,
   action: DirectBookingAction, payload: BookingPayload) {
-  const { error } = await client.rpc('act_on_direct_booking', {
+  const { data, error } = await client.rpc('act_on_direct_booking', {
     booking: id, mutation_id: mutationId, action, payload,
-  });
-  if (error) throw error;
+  }).retry(false);
+  if (error || typeof data !== 'string' || !isBookingId(data)) throw error ?? new Error('Booking action was not confirmed');
 }
 
 // Native date/time pickers can use different device zones. Booking schedules use Sri Lanka time.

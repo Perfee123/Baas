@@ -165,7 +165,6 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
   const { width: screenWidth } = useWindowDimensions();
   const router = useRouter();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -265,13 +264,9 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
     });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
+  const handleChat = () => {
     onClose();
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: thread.id },
-    });
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   const handleShare = async () => {
@@ -536,7 +531,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
 
         {/* Sticky Bottom CTA Bar (Chat + Book Now) */}
         <View style={[styles.bottomBar, { paddingBottom: Math.max(18, insets.bottom + 12) }]}>
-          <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+          <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
             <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
               {t('chatLabel')}

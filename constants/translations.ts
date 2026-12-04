@@ -2,6 +2,13 @@ import type { AppLanguage } from '@/lib/customerPrefs';
 
 export const TRANSLATIONS = {
   en: {
+    authProfileServiceUnavailable: 'Account profiles are unavailable on this server right now.',
+    authProfileLinkPending: 'Your sign-in is valid, but your BAAS profile has not been linked yet. Contact support if this continues.',
+    workerRegistrationUnavailable: 'Worker registration and profiles are temporarily unavailable.',
+    workerCompleteProfile: 'Complete worker profile',
+    directBackendUnavailable: 'Direct hiring, request chat, and quotations are unavailable on this server right now.',
+    directChatNeedsRequest: 'Send a hiring request to start a conversation with this worker.',
+    directPhotoStorageUnavailable: 'Photo uploads are unavailable. Remove the photos to send the request without them.',
     workerAccount: 'Worker',
     enrollWorkerAccount: 'Become a worker',
     resumeWorkerAccount: 'Switch to worker account',
@@ -869,6 +876,13 @@ export const TRANSLATIONS = {
     selectServiceAddress: 'Select service address',
   },
   si: {
+    authProfileServiceUnavailable: 'මෙම සේවාදායකයේ ගිණුම් පැතිකඩ මේ මොහොතේ ලබාගත නොහැක.',
+    authProfileLinkPending: 'ඔබගේ පිවිසුම වලංගුයි. ඔබගේ බාස් පැතිකඩ තවම සම්බන්ධ කර නැත. මෙය දිගටම පවතී නම් සහාය අමතන්න.',
+    workerRegistrationUnavailable: 'සේවා සපයන්නන් ලියාපදිංචි කිරීම සහ පැතිකඩ තාවකාලිකව ලබාගත නොහැක.',
+    workerCompleteProfile: 'සේවා සපයන්නාගේ පැතිකඩ සම්පූර්ණ කරන්න',
+    directBackendUnavailable: 'සෘජු සේවා ඉල්ලීම්, ඉල්ලීම් සංවාද සහ මිල ගණන් මේ මොහොතේ ලබාගත නොහැක.',
+    directChatNeedsRequest: 'මෙම සේවා සපයන්නා සමඟ කතා කිරීමට සේවා ඉල්ලීමක් යවන්න.',
+    directPhotoStorageUnavailable: 'ඡායාරූප උඩුගත කළ නොහැක. ඡායාරූප ඉවත් කර ඉල්ලීම යවන්න.',
     workerAccount: 'සේවා සපයන්නා',
     enrollWorkerAccount: 'සේවා සපයන්නෙකු වන්න',
     resumeWorkerAccount: 'සේවා සපයන්නාගේ ගිණුමට මාරු වන්න',
@@ -1718,6 +1732,13 @@ export const TRANSLATIONS = {
     selectServiceAddress: 'සේවා ලිපිනය තෝරන්න',
   },
   ta: {
+    authProfileServiceUnavailable: 'இந்த சேவையகத்தில் கணக்கு சுயவிவரங்கள் தற்போது கிடைக்கவில்லை.',
+    authProfileLinkPending: 'உங்கள் உள்நுழைவு செல்லுபடியாகும். உங்கள் BAAS சுயவிவரம் இன்னும் இணைக்கப்படவில்லை. இது தொடர்ந்தால் ஆதரவைத் தொடர்புகொள்ளுங்கள்.',
+    workerRegistrationUnavailable: 'பணியாளர் பதிவு மற்றும் சுயவிவரங்கள் தற்காலிகமாகக் கிடைக்கவில்லை.',
+    workerCompleteProfile: 'பணியாளர் சுயவிவரத்தை நிறைவு செய்யுங்கள்',
+    directBackendUnavailable: 'நேரடி பணிக் கோரிக்கைகள், கோரிக்கை உரையாடல்கள் மற்றும் விலைமதிப்பீடுகள் தற்போது கிடைக்கவில்லை.',
+    directChatNeedsRequest: 'இந்தப் பணியாளருடன் உரையாடத் தொடங்க, ஒரு பணிக் கோரிக்கையை அனுப்பவும்.',
+    directPhotoStorageUnavailable: 'புகைப்படப் பதிவேற்றம் கிடைக்கவில்லை. புகைப்படங்களை நீக்கிவிட்டு கோரிக்கையை அனுப்புங்கள்.',
     workerAccount: 'பணியாளர்',
     enrollWorkerAccount: 'பணியாளராகப் பதிவு செய்யுங்கள்',
     resumeWorkerAccount: 'பணியாளர் கணக்கிற்கு மாறுங்கள்',

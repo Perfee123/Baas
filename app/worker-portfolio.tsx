@@ -25,7 +25,6 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 const EXTRA_PORTFOLIO_URLS = [
@@ -54,7 +53,6 @@ export default function WorkerPortfolioScreen() {
     photoIndex?: string;
   }>();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
   const { worker, isResolving } = useResolvedWorker(workerId);
 
   const portfolioItems = useMemo(() => {
@@ -116,9 +114,8 @@ export default function WorkerPortfolioScreen() {
     router.push({ pathname: '/book-service', params: { workerId: worker.id } });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
-    router.push({ pathname: '/chat/[id]', params: { id: thread.id } });
+  const handleChat = () => {
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   return (
@@ -235,7 +232,7 @@ export default function WorkerPortfolioScreen() {
 
       {/* Sticky Bottom CTA Bar */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 10) }]}>
-        <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+        <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
           <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
             {t('chatLabel')}

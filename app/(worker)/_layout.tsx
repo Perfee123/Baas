@@ -17,7 +17,7 @@ function ScopedWorkerLayout() {
   const { t } = useLanguage();
   const { client } = useAuth();
   const read = useCallback(async () => {
-    const { data, error } = await client.rpc('get_my_worker_profile');
+    const { data, error } = await client.rpc('get_my_worker_profile').retry(false);
     if (error) throw error;
     return data as WorkerApplication | null;
   }, [client]);

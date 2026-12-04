@@ -64,7 +64,7 @@ const BaasLightTheme = {
 };
 
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
-  const { isLoading, isProfileLoading, isSignedIn, profile, profileLoadFailed, canRetryProfile, retryProfile, signOut } = useAuth();
+  const { isLoading, isProfileLoading, isSignedIn, profile, profileLoadFailed, profileFailure, canRetryProfile, retryProfile, signOut } = useAuth();
   const { isOffline, isChecking, checkNow } = useNetworkStatus();
   const { t } = useLanguage();
   const segments = useSegments();
@@ -170,7 +170,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     return (
       <View style={styles.profileError}>
         <StatusBanner
-          message={t(profileLoadFailed ? 'authRefreshProfileError' : 'roleUnderMaintenance')}
+          message={t(profileLoadFailed ? profileFailure ?? 'authRefreshProfileError' : 'roleUnderMaintenance')}
           tone="error"
         />
         {canRetryProfile ? <Button label={t('retry')} onPress={retryProfile} /> : null}

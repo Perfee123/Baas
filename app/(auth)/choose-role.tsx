@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Animated, {
@@ -10,6 +10,7 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { Check, User, Wrench } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
+import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 import { Button } from '@/components/ui/Button';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
@@ -129,11 +130,24 @@ function RoleCard({
 export default function ChooseRoleScreen() {
   const router = useRouter();
   const { t } = useLanguage();
-  const { profile, setRole, signOut } = useAuth();
+  const { client, profile, setRole, signOut } = useAuth();
 
   const [selectedRole, setSelectedRole] = useState<BaasRole>(profile?.onboardingCompleted ? 'worker' : 'customer');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [savedRole, setSavedRole] = useState<BaasRole>();
+  const readWorkerSupport = useCallback(async () => {
+    const { error } = await client.rpc('get_my_worker_profile').retry(false);
+    if (error) throw error;
+    return true;
+  }, [client]);
+  const workerSupport = useFocusedBookingQuery(readWorkerSupport, 0);
+  const workerUnavailable = selectedRole === 'worker' && workerSupport.unavailable;
+
+  useEffect(() => {
+    if (!savedRole || profile?.role !== savedRole || !profile.roleSelected) return;
+    router.replace(!profile.onboardingCompleted ? '/(auth)/about-you' : savedRole === 'worker' ? '/(worker)' : '/(tabs)');
+  }, [profile?.onboardingCompleted, profile?.role, profile?.roleSelected, router, savedRole]);
 
   const handleBack = async () => {
     if (router.canGoBack()) {
@@ -149,11 +163,12 @@ export default function ChooseRoleScreen() {
   };
 
   const handleContinue = async () => {
+    if (saving || savedRole || workerUnavailable) return;
     setErrorMessage(null);
     setSaving(true);
     try {
       const saved = await setRole(selectedRole);
-      router.replace(!saved.onboarding_completed ? '/(auth)/about-you' : saved.role === 'worker' ? '/(worker)' : '/(tabs)');
+      setSavedRole(saved.role === 'worker' ? 'worker' : 'customer');
     } catch (err) {
       setErrorMessage(formatClerkError(err));
     } finally {
@@ -180,12 +195,17 @@ export default function ChooseRoleScreen() {
             option={option}
             index={index}
             selected={selectedRole === option.role}
-            onSelect={() => setSelectedRole(option.role)}
+            onSelect={() => { setErrorMessage(null); setSelectedRole(option.role); }}
           />
         ))}
       </View>
 
       <View style={styles.actionWrap}>
+        {workerUnavailable ? <>
+          <StatusBanner message={t('workerRegistrationUnavailable')} tone="info" />
+          <Button label={t('retry')} variant="outline" loading={workerSupport.refreshing}
+            onPress={() => void workerSupport.refresh(true)} />
+        </> : null}
         {errorMessage ? (
           <View style={styles.bannerWrap}>
             <StatusBanner message={errorMessage} tone="error" />
@@ -195,6 +215,7 @@ export default function ChooseRoleScreen() {
           label={t('continue')}
           onPress={handleContinue}
           loading={saving}
+          disabled={workerUnavailable || Boolean(savedRole)}
         />
       </View>
     </AuthScaffold>

@@ -35,8 +35,10 @@ select pg_temp.check_result((select role = 'worker' and role_selected and not on
 select pg_temp.check_result((select role = 'customer' from public.choose_customer_role()), 'unfinished signup can go back to Customer');
 select id from public.choose_worker_role() \gset
 select pg_temp.expect_denial('select public.save_worker_registration(''New worker'', ''+94771234567'', ''Colombo'', 1000, ''Trade work'', ''{}'')', '22023');
-select pg_temp.check_result((select onboarding_completed from public.save_worker_registration('New worker', '+94771234567', 'Colombo',
-  1500, 'Trade work', :'categories', 'https://img.clerk.com/example')), 'worker can submit onboarding');
+select pg_temp.check_result((select onboarding_completed from public.save_worker_registration(
+  profile_name => 'New worker', profile_phone => '+94771234567', work_area => 'Colombo', hourly_rate => 1500,
+  biography => 'Trade work', category_ids => :'categories', clerk_avatar => 'https://img.clerk.com/example')),
+  'worker can submit onboarding with the app RPC arguments');
 select public.get_my_worker_profile()->>'id' as worker_id \gset
 select pg_temp.check_result(public.get_my_worker_profile()->>'verification' = 'pending' and
   jsonb_array_length(public.get_my_worker_profile()->'category_ids') = 2, 'worker profile and both categories persist and metadata does not grant verification');
@@ -79,13 +81,21 @@ select pg_temp.check_result(public.get_my_worker_profile()->>'verification' = 'r
 
 select pg_temp.login('user_RegistrationCustomer');
 select pg_temp.check_result((select count(*) from public.worker_directory where id = :'worker_id') = 1, 'approved worker appears in directory');
-select public.create_direct_booking(gen_random_uuid(), :'worker_id', 'Repair', 'Galle', 'Test customer address', null, '{}') as booking \gset
+select public.create_direct_booking(request_id => gen_random_uuid(), target_worker => :'worker_id', brief => 'Repair',
+  approximate_area => 'Galle', exact_address => 'Test customer address', appointment => null, issue_photos => '{}') as booking \gset
+select pg_temp.check_result((select id from public.jobs where is_direct_request and customer_id = :'customer_id'
+  and worker_id = :'worker_id' and status = 'discussing' order by updated_at desc, id desc limit 1) = :'booking',
+  'customer chat lookup finds the persisted request for this worker');
 select pg_temp.login('user_NewWorker');
 select pg_temp.check_result((select role = 'worker' and role_selected and onboarding_completed from public.get_or_create_profile())
   and public.get_my_worker_profile()->>'verification' = 'approved' and public.get_my_worker_profile()->>'location_area' = 'Galle',
   'fresh claims hydrate completed onboarding and verification');
 select public.act_on_direct_booking(:'booking', gen_random_uuid(), 'accept_request');
 select pg_temp.check_result(public.get_direct_booking(:'booking')->'job'->>'worker_accepted_at' is not null, 'approved worker can accept requests');
+select public.act_on_direct_booking(booking => :'booking', mutation_id => gen_random_uuid(), action => 'send_message',
+  payload => '{"content":"I can inspect the repair tomorrow."}') as worker_message \gset
+select public.act_on_direct_booking(booking => :'booking', mutation_id => gen_random_uuid(), action => 'submit_quotation',
+  payload => '{"total_lkr":2400,"work_description":"Inspect and repair","duration_minutes":90}') as worker_quote \gset
 
 -- The same enrolled customer's existing booking and completed customer setup survive both switches.
 select pg_temp.login('user_RegistrationCustomer');
@@ -115,6 +125,14 @@ select pg_temp.check_result((select id = :'customer_id' and role = 'worker' and 
   from public.get_or_create_profile()), 'fresh session restores the enrolled worker profile');
 select pg_temp.check_result((select id = :'customer_id' and role = 'customer' and onboarding_completed
   from public.choose_customer_role()), 'switching back restores the same customer');
+select pg_temp.check_result((select body from public.messages where job_id = :'booking' and id = :'worker_message'
+  and sender_role = 'worker') = 'I can inspect the repair tomorrow.', 'the customer still sees the persisted worker message after switching back');
+select pg_temp.check_result(public.get_direct_booking(booking => :'booking')->'quotations'->0->>'id' = :'worker_quote',
+  'the persisted worker quotation appears in the booking response');
+select public.act_on_direct_booking(booking => :'booking', mutation_id => gen_random_uuid(), action => 'accept_quotation',
+  payload => jsonb_build_object('quotation_id', :'worker_quote'::uuid));
+select pg_temp.check_result(public.get_direct_booking(booking => :'booking')->'job'->>'status' = 'awaiting_deposit',
+  'the restored customer can accept the persisted quotation');
 select public.act_on_direct_booking(:'booking', gen_random_uuid(), 'send_message', '{"content":"Customer booking still works."}');
 select pg_temp.check_result((select id = :'customer_id' and onboarding_completed from public.choose_worker_role()),
   'return to worker keeps prior onboarding');
