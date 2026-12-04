@@ -1,166 +1,1565 @@
+
 import { useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, View,
-  type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  ArrowLeft,
+  CalendarClock,
+  CheckCircle2,
+  Clock3,
+  FileText,
+  Info,
+  Send,
+  X,
+  XCircle,
+} from 'lucide-react-native';
+
 import { Button } from '@/components/ui/Button';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
-import { Input } from '@/components/ui/Input';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { getBookingConversation, isBookingId, isClosedBooking, listBookingMessages, type BookingMessage } from '@/lib/directBookings';
-import { useDirectBookingAction, useFocusedBookingQuery } from './useDirectBookings';
 
-const isWeb = Platform.OS === 'web';
+import {
+  getDirectBooking,
+  listBookingMessages,
+  parseBookingSchedule,
+  type BookingMessage,
+  type BookingPayload,
+} from '@/lib/directBookings';
+
+import type {
+  BookingQuotation,
+  DirectBookingAction,
+} from '@/types/database';
+
+import { formatLkr } from '@/utils/validation';
+import {
+  useDirectBookingAction,
+  useFocusedBookingQuery,
+} from './useDirectBookings';
+
+type TimelineItem =
+  | {
+      type: 'message';
+      id: string;
+      created_at: string;
+      message: BookingMessage;
+    }
+  | {
+      type: 'quotation';
+      id: string;
+      created_at: string;
+      quotation: BookingQuotation;
+    };
 
 export function DirectBookingChat({ id }: { id: string }) {
   const { sessionId } = useAuth();
+
   return <ScopedChat key={`${sessionId}:${id}`} id={id} />;
 }
 
 function ScopedChat({ id }: { id: string }) {
   const { client, profile } = useAuth();
   const { t, language } = useLanguage();
+
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const isWeb = Platform.OS === 'web';
+  const listRef = useRef<FlatList<TimelineItem>>(null);
+  const followLatest = useRef(true);
+
   const [draft, setDraft] = useState('');
-  const [older, setOlder] = useState<{ messages: BookingMessage[]; hasMore: boolean }>();
+  const [olderMessages, setOlderMessages] = useState<BookingMessage[]>([]);
+  const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderFailed, setOlderFailed] = useState(false);
-  const list = useRef<FlatList<BookingMessage>>(null);
-  const webScroll = useRef({ height: 0, offset: 0, following: true, prependOffset: null as number | null });
 
+  const [quoteComposerOpen, setQuoteComposerOpen] = useState(false);
+
+  // Load booking information, quotations and messages.
   const read = useCallback(async () => {
-    if (!isBookingId(id)) return null;
-    const [job, page] = await Promise.all([getBookingConversation(client, id), listBookingMessages(client, id)]);
-    return job ? { job, ...page } : null;
+    const [snapshot, page] = await Promise.all([
+      getDirectBooking(client, id),
+      listBookingMessages(client, id),
+    ]);
+
+    return snapshot
+      ? { snapshot, ...page }
+      : null;
   }, [client, id]);
-  const { data, loading, failed, unavailable, refreshing, refresh } = useFocusedBookingQuery(read, 7000);
-  const { run, feedback, pending } = useDirectBookingAction(id, refresh);
-  const hasOverlap = data?.messages.some(({ id: messageId }) => older?.messages.some((message) => message.id === messageId));
-  const olderPage = hasOverlap ? older : undefined;
-  const messages = data ? [...new Map([...data.messages, ...(olderPage?.messages ?? [])].map((message) => [message.id, message])).values()] : [];
+
+  const {
+    data,
+    loading,
+    failed,
+    refreshing,
+    refresh,
+  } = useFocusedBookingQuery(read, 7000);
+
+  const { run, feedback, pending } =
+    useDirectBookingAction(id, refresh);
+
+  // Merge older and current messages without duplicates.
+  const messages = useMemo(() => {
+    const unique = new Map<string, BookingMessage>();
+
+    [...olderMessages, ...(data?.messages ?? [])].forEach(message => {
+      unique.set(message.id, message);
+    });
+
+    return [...unique.values()].sort(
+      (a, b) =>
+        Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  }, [data?.messages, olderMessages]);
+
+  // Messages and quotations share one conversation timeline.
+  const timeline = useMemo<TimelineItem[]>(() => {
+    if (!data) return [];
+
+    return [
+      ...messages.map(message => ({
+        type: 'message' as const,
+        id: message.id,
+        created_at: message.created_at,
+        message,
+      })),
+
+      ...data.snapshot.quotations.map(quotation => ({
+        type: 'quotation' as const,
+        id: quotation.id,
+        created_at: quotation.created_at,
+        quotation,
+      })),
+    ].sort(
+      (a, b) =>
+        Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  }, [data, messages]);
+
+  const displayedTimeline = useMemo(
+    () => isWeb ? [...timeline].reverse() : timeline,
+    [isWeb, timeline],
+  );
+  const latestId = timeline[0]?.id;
+
+  useEffect(() => {
+    if (!isWeb || !latestId || !followLatest.current) return;
+    const frame = requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [isWeb, latestId]);
+
+  const snapshot = data?.snapshot;
+
   const worker = profile?.role === 'worker';
-  const closed = data && isClosedBooking(data.job.status);
 
-  function trackWebScroll({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    webScroll.current.offset = contentOffset.y;
-    webScroll.current.following = contentSize.height - layoutMeasurement.height - contentOffset.y <= 48;
-  }
+  const closed = snapshot
+    ? ['cancelled', 'rejected', 'completed'].includes(
+        snapshot.job.status
+      )
+    : false;
 
-  function resizeWebList(_: number, height: number) {
-    const scroll = webScroll.current;
-    const addedHeight = height - scroll.height;
-    scroll.height = height;
-    if (scroll.prependOffset !== null) {
-      list.current?.scrollToOffset({ offset: scroll.prependOffset + Math.max(0, addedHeight), animated: false });
-      scroll.prependOffset = null;
-    } else if (scroll.following) {
-      list.current?.scrollToEnd({ animated: false });
-    }
-  }
+  // Only an accepted worker can send or revise quotations.
+  const canSendQuote = Boolean(
+    worker &&
+    snapshot?.job.worker_accepted_at &&
+    (
+      snapshot.job.status === 'discussing' ||
+      snapshot.job.status === 'awaiting_deposit'
+    )
+  );
 
+  const latestQuote = snapshot?.quotations[0];
+
+  const displayName = snapshot
+    ? worker
+      ? t('directCustomer')
+      : snapshot.job.request_worker_name
+    : t('chatsTitle');
+
+  const initials =
+    displayName.trim().slice(0, 2).toUpperCase() || 'BA';
+
+  const displayTime = (value: string) =>
+    new Date(value).toLocaleTimeString(`${language}-LK`, {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Asia/Colombo',
+    });
+
+  const displaySchedule = (value: string) =>
+    new Date(value).toLocaleString(`${language}-LK`, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Colombo',
+    });
+
+  // Load previous messages.
   async function loadEarlier() {
-    const last = messages.at(-1);
-    if (!last || loadingOlder) return;
+    const oldest = messages[messages.length - 1];
+
+    if (!oldest || loadingOlder) return;
+
     setLoadingOlder(true);
-    setOlderFailed(false);
+
     try {
-      const previousPage = await listBookingMessages(client, id, last);
-      if (isWeb && previousPage.messages.length > 0) webScroll.current.prependOffset = webScroll.current.offset;
-      setOlder({ messages: [...messages, ...previousPage.messages], hasMore: previousPage.hasMore });
+      const page = await listBookingMessages(
+        client,
+        id,
+        oldest
+      );
+
+      setOlderMessages(current => {
+        const unique = new Map<string, BookingMessage>();
+
+        [...current, ...page.messages].forEach(message => {
+          unique.set(message.id, message);
+        });
+
+        return [...unique.values()];
+      });
+
+      setOlderHasMore(page.hasMore);
     } catch {
-      setOlderFailed(true);
+      setOlderHasMore(true);
     } finally {
       setLoadingOlder(false);
     }
   }
 
-  const earlierMessagesButton = data && ((olderPage?.hasMore ?? data.hasMore) || olderFailed) ? (
-    <Button label={t(olderFailed ? 'retry' : 'directLoadMore')} loading={loadingOlder}
-      variant="ghost" onPress={() => void loadEarlier()} />
+  // Send normal chat message.
+  async function sendMessage() {
+    const content = draft.trim();
+
+    if (!content || pending) return;
+
+    followLatest.current = true;
+    if (
+      await run('send_message', { content })
+    ) {
+      setDraft('');
+    }
+  }
+
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(
+        worker
+          ? '/(worker)/worker-chats'
+          : '/(tabs)/chats'
+      );
+    }
+  }
+
+  // Render message or quotation.
+  function renderItem({ item }: { item: TimelineItem }) {
+    if (item.type === 'quotation' && snapshot) {
+      const isLatest =
+        snapshot.quotations[0]?.id === item.quotation.id;
+
+      const canRespond =
+        !worker &&
+        isLatest &&
+        snapshot.job.status === 'discussing' &&
+        !item.quotation.decision;
+
+      return (
+        <QuotationMessage
+          quotation={item.quotation}
+          isLatest={isLatest}
+          canRespond={canRespond}
+          pending={pending}
+          onAccept={() =>
+            void run('accept_quotation', {
+              quotation_id: item.quotation.id,
+            })
+          }
+          onDecline={() =>
+            void run('decline_quotation', {
+              quotation_id: item.quotation.id,
+            })
+          }
+          displaySchedule={displaySchedule}
+        />
+      );
+    }
+
+    if (item.type === 'message') {
+      const mine =
+        item.message.sender_role === profile?.role;
+
+      return (
+        <View
+          style={[
+            styles.messageRow,
+            mine && styles.messageRowMine,
+          ]}
+        >
+          <View
+            style={[
+              styles.messageBubble,
+              mine
+                ? styles.myBubble
+                : styles.theirBubble,
+            ]}
+          >
+            <Text
+              style={[
+                styles.messageText,
+                mine && styles.myMessageText,
+              ]}
+            >
+              {item.message.body ?? ''}
+            </Text>
+          </View>
+
+          <Text
+            style={[
+              styles.messageTime,
+              mine && styles.messageTimeMine,
+            ]}
+          >
+            {displayTime(item.created_at)}
+          </Text>
+        </View>
+      );
+    }
+
+    return null;
+  }
+
+  const loadOlderButton = (olderHasMore ?? data?.hasMore) ? (
+    <Button
+      label={t('directLoadMore')}
+      variant="ghost"
+      loading={loadingOlder}
+      onPress={() => void loadEarlier()}
+      style={styles.loadOlder}
+    />
   ) : null;
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <ScreenHeader title={data ? worker ? data.job.title : data.job.request_worker_name : t('chatsTitle')} onBack={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace(worker ? '/(worker)/worker-chats' : '/(tabs)/chats');
-      }} />
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.sm) }]}>
-          {loading ? <ConstructionLoader message={t('loadingText')} /> : null}
-          {failed ? <>
-            <StatusBanner message={t(unavailable ? 'directBackendUnavailable' : 'directReadFailed')} />
-            <Button label={t('retry')} variant="outline" onPress={() => void refresh(true)} />
-          </> : null}
-          {data === null ? <StatusBanner message={t('directUnavailable')} tone="info" /> : null}
-          {data ? <>
-            <Button label={t('directRequestDetails')} variant="outline" onPress={() => router.push({
-              pathname: '/booking-detail', params: { requestId: id },
-            })} />
-            <FlatList
-              ref={list}
-              inverted={!isWeb} data={isWeb ? [...messages].reverse() : messages}
-              keyExtractor={(item) => item.id} style={styles.fill}
-              contentContainerStyle={[styles.messageList, isWeb && styles.webMessageList]}
+    <View
+      style={[
+        styles.screen,
+        { paddingTop: insets.top },
+      ]}
+    >
+      {/* CHAT HEADER */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={goBack}
+          style={styles.headerButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('back')}
+        >
+          <ArrowLeft
+            size={20}
+            color={Colors.textPrimary}
+          />
+        </Pressable>
+
+        <View style={styles.headerPerson}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>
+              {initials}
+            </Text>
+          </View>
+
+          <View style={styles.headerCopy}>
+            <Text
+              numberOfLines={1}
+              style={styles.headerName}
+            >
+              {displayName}
+            </Text>
+
+            <Text
+              numberOfLines={1}
+              style={styles.headerSubtitle}
+            >
+              {snapshot?.job.title.toUpperCase() ??
+                t('chatsTitle')}
+            </Text>
+          </View>
+        </View>
+
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/booking-detail',
+              params: { requestId: id },
+            })
+          }
+          style={styles.headerButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('directRequestDetails')}
+        >
+          <Info
+            size={19}
+            color={Colors.primaryBright}
+          />
+        </Pressable>
+      </View>
+
+      <KeyboardAvoidingView
+        style={styles.fill}
+        behavior={
+          Platform.OS === 'ios'
+            ? 'padding'
+            : undefined
+        }
+      >
+        {loading ? (
+          <View style={styles.centerState}>
+            <ConstructionLoader
+              message={t('loadingText')}
+            />
+          </View>
+        ) : null}
+
+        {failed ? (
+          <View style={styles.centerState}>
+            <StatusBanner
+              message={t('directReadFailed')}
+              tone="error"
+            />
+
+            <Button
+              label={t('retry')}
+              variant="outline"
+              onPress={() => void refresh(true)}
+            />
+          </View>
+        ) : null}
+
+        {data === null ? (
+          <View style={styles.centerState}>
+            <StatusBanner
+              message={t('directUnavailable')}
+              tone="info"
+            />
+          </View>
+        ) : null}
+
+        {data ? (
+          <>
+            {/* DAY DIVIDER */}
+            <View style={styles.dayDivider}>
+              <View style={styles.dayLine} />
+
+              <Text style={styles.dayText}>
+                {t('todayUpper')}
+              </Text>
+
+              <View style={styles.dayLine} />
+            </View>
+
+            {/* CONVERSATION */}
+            <FlatList<TimelineItem>
+              ref={listRef}
+              inverted={!isWeb}
+              data={displayedTimeline}
+              keyExtractor={item =>
+                item.type + ':' + item.id
+              }
+              renderItem={renderItem}
+              style={styles.fill}
+              contentContainerStyle={styles.messageList}
               keyboardShouldPersistTaps="handled"
-              onContentSizeChange={isWeb ? resizeWebList : undefined}
-              onScroll={isWeb ? trackWebScroll : undefined} scrollEventThrottle={isWeb ? 16 : undefined}
-              refreshing={refreshing} onRefresh={() => void refresh(true)}
-              ListEmptyComponent={<Text style={[styles.secondary, styles.empty]}>{t('directNoMessages')}</Text>}
-              ListHeaderComponent={isWeb ? earlierMessagesButton : undefined}
-              ListFooterComponent={isWeb ? undefined : earlierMessagesButton}
-              renderItem={({ item }) => {
-                const mine = item.sender_role === profile?.role;
-                return (
-                  <View style={[styles.bubble, mine && styles.mine]}>
-                    <Text style={styles.message}>{item.body}</Text>
-                    <Text style={styles.secondary}>{new Date(item.created_at).toLocaleString(`${language}-LK`, {
-                      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo',
-                    })}</Text>
-                  </View>
-                );
-              }} />
-            {feedback ? <StatusBanner message={t(feedback.message)} /> : null}
-            {closed ? <StatusBanner message={t('directChatClosed')} tone="info" /> : (
-              <View style={styles.composer}>
-                <Input value={draft} onChangeText={setDraft} placeholder={t('directMessagePlaceholder')}
-                  multiline maxLength={4000} editable={!pending} containerStyle={styles.fill} style={styles.input} />
-                <Button label={t('directSendMessage')} fullWidth={false} loading={pending === 'send_message'}
-                  disabled={!draft.trim()} onPress={async () => {
-                    if (await run('send_message', { content: draft.trim() })) {
-                      setDraft('');
-                      if (isWeb) {
-                        webScroll.current.following = true;
-                        list.current?.scrollToEnd({ animated: false });
+              refreshing={refreshing}
+              onRefresh={() => void refresh(true)}
+              onScroll={isWeb ? ({ nativeEvent }) => {
+                const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
+                followLatest.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 96;
+              } : undefined}
+              scrollEventThrottle={isWeb ? 32 : undefined}
+              initialNumToRender={25}
+              ListEmptyComponent={
+                <Text style={styles.emptyText}>
+                  {t('directNoMessages')}
+                </Text>
+              }
+              ListHeaderComponent={isWeb ? loadOlderButton : null}
+              ListFooterComponent={isWeb ? null : loadOlderButton}
+            />
+
+            {/* ACTION FEEDBACK */}
+            {feedback ? (
+              <View style={styles.feedback}>
+                <StatusBanner
+                  message={t(feedback.message)}
+                  tone={
+                    feedback.error
+                      ? 'error'
+                      : 'success'
+                  }
+                />
+              </View>
+            ) : null}
+
+            {/* QUOTATION COMPOSER */}
+            {quoteComposerOpen && canSendQuote ? (
+              <QuotationComposer
+                quote={latestQuote}
+                pending={pending}
+                onClose={() =>
+                  setQuoteComposerOpen(false)
+                }
+                onSubmit={async payload => {
+                  if (
+                    await run(
+                      'submit_quotation',
+                      payload
+                    )
+                  ) {
+                    setQuoteComposerOpen(false);
+                  }
+                }}
+              />
+            ) : null}
+
+            {/* MESSAGE INPUT */}
+            {closed ? (
+              <View style={styles.closedNotice}>
+                <StatusBanner
+                  message={t('directChatClosed')}
+                  tone="info"
+                />
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.composer,
+                  {
+                    paddingBottom: Math.max(
+                      insets.bottom,
+                      Spacing.sm
+                    ),
+                  },
+                ]}
+              >
+                <View style={styles.composerRow}>
+                  {canSendQuote ? (
+                    <Pressable
+                      onPress={() =>
+                        setQuoteComposerOpen(
+                          open => !open
+                        )
                       }
+                      style={[
+                        styles.quoteButton,
+                        quoteComposerOpen &&
+                          styles.quoteButtonActive,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={t(
+                        latestQuote
+                          ? 'directReviseQuote'
+                          : 'directSubmitQuote'
+                      )}
+                    >
+                      {quoteComposerOpen ? (
+                        <X
+                          size={18}
+                          color={Colors.primary}
+                        />
+                      ) : (
+                        <FileText
+                          size={18}
+                          color={Colors.primary}
+                        />
+                      )}
+                    </Pressable>
+                  ) : null}
+
+                  <TextInput
+                    value={draft}
+                    onChangeText={setDraft}
+                    placeholder={t(
+                      'directMessagePlaceholder'
+                    )}
+                    placeholderTextColor={Colors.textMuted}
+                    multiline
+                    maxLength={4000}
+                    editable={!pending}
+                    style={styles.composerInput}
+                  />
+
+                  <Pressable
+                    onPress={() => void sendMessage()}
+                    disabled={
+                      !draft.trim() || Boolean(pending)
                     }
-                  }} />
+                    style={[
+                      styles.sendButton,
+                      (!draft.trim() || Boolean(pending)) &&
+                        styles.sendButtonDisabled,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(
+                      'directSendMessage'
+                    )}
+                  >
+                    <Send
+                      size={18}
+                      color={Colors.textInverse}
+                    />
+                  </Pressable>
+                </View>
               </View>
             )}
-          </> : null}
-        </View>
+          </>
+        ) : null}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
+// QUOTATION MESSAGE CARD
+function QuotationMessage({
+  quotation,
+  isLatest,
+  canRespond,
+  pending,
+  onAccept,
+  onDecline,
+  displaySchedule,
+}: {
+  quotation: BookingQuotation;
+  isLatest: boolean;
+  canRespond: boolean;
+  pending: DirectBookingAction | null;
+  onAccept: () => void;
+  onDecline: () => void;
+  displaySchedule: (value: string) => string;
+}) {
+  const { t } = useLanguage();
+
+  const statusKey =
+    quotation.decision === 'accepted'
+      ? 'directQuoteAccepted'
+      : quotation.decision === 'declined'
+        ? 'directQuoteDeclined'
+        : isLatest
+          ? 'directQuotePending'
+          : 'directSuperseded';
+
+  return (
+    <View style={styles.quoteMessageRow}>
+      <View
+        style={[
+          styles.quoteCard,
+          quotation.decision === 'accepted' &&
+            styles.quoteCardAccepted,
+        ]}
+      >
+        <View style={styles.quoteHeader}>
+          <View style={styles.quoteTitleGroup}>
+            <View style={styles.quoteIcon}>
+              <CheckCircle2
+                size={16}
+                color={Colors.success}
+              />
+            </View>
+
+            <Text style={styles.quoteTitle}>
+              {t('directQuoteVersion')} {quotation.version}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.quoteStatus,
+              quotation.decision === 'accepted' &&
+                styles.quoteStatusAccepted,
+              quotation.decision === 'declined' &&
+                styles.quoteStatusDeclined,
+            ]}
+          >
+            <Text
+              style={[
+                styles.quoteStatusText,
+                quotation.decision &&
+                  styles.quoteStatusTextInverse,
+              ]}
+            >
+              {t(statusKey).toUpperCase()}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={styles.quoteDescription}>
+          {quotation.work_description}
+        </Text>
+
+        <View style={styles.quoteMetaRow}>
+          <View style={styles.quoteMetaLabel}>
+            <Clock3
+              size={14}
+              color={Colors.textSecondary}
+            />
+            <Text style={styles.quoteMetaText}>
+              {t('directDuration')}
+            </Text>
+          </View>
+
+          <Text style={styles.quoteMetaValue}>
+            {quotation.duration_minutes} {t('directMinutes')}
+          </Text>
+        </View>
+
+        {quotation.proposed_schedule ? (
+          <View style={styles.quoteMetaRow}>
+            <View style={styles.quoteMetaLabel}>
+              <CalendarClock
+                size={14}
+                color={Colors.textSecondary}
+              />
+              <Text style={styles.quoteMetaText}>
+                {t('directProposedSchedule')}
+              </Text>
+            </View>
+
+            <Text style={styles.quoteMetaValue}>
+              {displaySchedule(
+                quotation.proposed_schedule
+              )}
+            </Text>
+          </View>
+        ) : null}
+
+        {quotation.notes ? (
+          <View style={styles.quoteNotes}>
+            <Text style={styles.quoteMetaText}>
+              {t('directNotes')}
+            </Text>
+
+            <Text style={styles.quoteDescription}>
+              {quotation.notes}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.quoteTotalRow}>
+          <Text style={styles.quoteTotalLabel}>
+            {t('totalEstimate')}
+          </Text>
+
+          <Text style={styles.quoteTotal}>
+            {formatLkr(Number(quotation.total_lkr))}
+          </Text>
+        </View>
+
+        {quotation.decision === 'accepted' ? (
+          <View style={styles.quoteDecision}>
+            <CheckCircle2
+              size={18}
+              color={Colors.success}
+            />
+
+            <View style={styles.quoteDecisionCopy}>
+              <Text style={styles.quoteDecisionTitle}>
+                {t('acceptedUpper')}
+              </Text>
+
+              <Text style={styles.quoteMetaText}>
+                {t('approvedStatus')}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {quotation.decision === 'declined' ? (
+          <View
+            style={[
+              styles.quoteDecision,
+              styles.quoteDecisionDeclined,
+            ]}
+          >
+            <XCircle
+              size={18}
+              color={Colors.danger}
+            />
+
+            <Text style={styles.quoteDecisionTitleDeclined}>
+              {t('declinedUpper')}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* CUSTOMER QUOTATION ACTIONS */}
+        {canRespond ? (
+          <View style={styles.quoteActions}>
+            <Button
+              label={t('directDeclineQuote')}
+              variant="outline"
+              fullWidth={false}
+              disabled={Boolean(pending)}
+              loading={
+                pending === 'decline_quotation'
+              }
+              onPress={onDecline}
+              style={styles.quoteActionButton}
+            />
+
+            <Button
+              label={t('directAcceptQuote')}
+              fullWidth={false}
+              disabled={Boolean(pending)}
+              loading={
+                pending === 'accept_quotation'
+              }
+              onPress={onAccept}
+              style={styles.quoteActionButton}
+            />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+// WORKER QUOTATION FORM
+function QuotationComposer({
+  quote,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  quote?: BookingQuotation;
+  pending: DirectBookingAction | null;
+  onClose: () => void;
+  onSubmit: (payload: BookingPayload) => Promise<void>;
+}) {
+  const { t } = useLanguage();
+
+  const existingSchedule = quote?.proposed_schedule
+    ? new Date(
+        Date.parse(quote.proposed_schedule) +
+          330 * 60_000
+      ).toISOString()
+    : '';
+
+  const [price, setPrice] = useState(
+    quote ? String(quote.total_lkr) : ''
+  );
+
+  const [details, setDetails] = useState(
+    quote?.work_description ?? ''
+  );
+
+  const [duration, setDuration] = useState(
+    quote ? String(quote.duration_minutes) : ''
+  );
+
+  const [notes, setNotes] = useState(
+    quote?.notes ?? ''
+  );
+
+  const [date, setDate] = useState(
+    existingSchedule.slice(0, 10)
+  );
+
+  const [time, setTime] = useState(
+    existingSchedule.slice(11, 16)
+  );
+
+  const [invalid, setInvalid] = useState(false);
+  const [scheduleInvalid, setScheduleInvalid] =
+    useState(false);
+
+  function submit() {
+    const amount = price.trim().replace(',', '.');
+    const minutes = duration.trim();
+
+    const schedule =
+      date.trim() || time.trim()
+        ? parseBookingSchedule(
+            date.trim(),
+            time.trim()
+          )
+        : null;
+
+    const badSchedule = Boolean(
+      (date.trim() || time.trim()) &&
+        (!schedule || Date.parse(schedule) <= Date.now())
+    );
+
+    const badTerms =
+      !/^\d{1,8}(?:\.\d{1,2})?$/.test(amount) ||
+      Number(amount) <= 0 ||
+      !details.trim() ||
+      !/^\d{1,6}$/.test(minutes) ||
+      Number(minutes) < 1 ||
+      Number(minutes) > 525600;
+
+    setInvalid(badTerms);
+    setScheduleInvalid(badSchedule);
+
+    if (badTerms || badSchedule) return;
+
+    void onSubmit({
+      total_lkr: Number(amount),
+      work_description: details.trim(),
+      duration_minutes: Number(minutes),
+      proposed_schedule: schedule,
+      notes: notes.trim() || null,
+    });
+  }
+
+  return (
+    <View style={styles.quoteComposer}>
+      <View style={styles.quoteComposerHeader}>
+        <Text style={styles.quoteComposerTitle}>
+          {t(
+            quote
+              ? 'directReviseQuote'
+              : 'directSubmitQuote'
+          )}
+        </Text>
+
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('cancel')}
+        >
+          <X
+            size={18}
+            color={Colors.textSecondary}
+          />
+        </Pressable>
+      </View>
+
+      {quote?.decision === 'accepted' ? (
+        <StatusBanner
+          message={t('directReacceptInfo')}
+          tone="info"
+        />
+      ) : null}
+
+      <View style={styles.quoteFields}>
+        <TextInput
+          value={price}
+          onChangeText={setPrice}
+          placeholder={t('directQuoteTotal')}
+          placeholderTextColor={Colors.textMuted}
+          keyboardType="decimal-pad"
+          maxLength={11}
+          editable={!pending}
+          style={styles.quoteInput}
+        />
+
+        <TextInput
+          value={details}
+          onChangeText={setDetails}
+          placeholder={t('directWorkDescription')}
+          placeholderTextColor={Colors.textMuted}
+          multiline
+          maxLength={4000}
+          editable={!pending}
+          style={[
+            styles.quoteInput,
+            styles.quoteMultiline,
+          ]}
+        />
+
+        <TextInput
+          value={duration}
+          onChangeText={value =>
+            setDuration(value.replace(/[^0-9]/g, ''))
+          }
+          placeholder={t('directDurationMinutes')}
+          placeholderTextColor={Colors.textMuted}
+          keyboardType="number-pad"
+          maxLength={6}
+          editable={!pending}
+          style={styles.quoteInput}
+        />
+
+        <View style={styles.quoteDateRow}>
+          <TextInput
+            value={date}
+            onChangeText={setDate}
+            placeholder={t('directScheduleDate')}
+            placeholderTextColor={Colors.textMuted}
+            maxLength={10}
+            editable={!pending}
+            style={[
+              styles.quoteInput,
+              styles.quoteDateInput,
+            ]}
+          />
+
+          <TextInput
+            value={time}
+            onChangeText={setTime}
+            placeholder="HH:MM"
+            placeholderTextColor={Colors.textMuted}
+            maxLength={5}
+            editable={!pending}
+            style={[
+              styles.quoteInput,
+              styles.quoteTimeInput,
+            ]}
+          />
+        </View>
+
+        <TextInput
+          value={notes}
+          onChangeText={setNotes}
+          placeholder={t('directNotesOptional')}
+          placeholderTextColor={Colors.textMuted}
+          multiline
+          maxLength={4000}
+          editable={!pending}
+          style={[
+            styles.quoteInput,
+            styles.quoteMultiline,
+          ]}
+        />
+      </View>
+
+      {invalid ? (
+        <StatusBanner
+          message={t('directInvalidQuote')}
+          tone="error"
+        />
+      ) : null}
+
+      {scheduleInvalid ? (
+        <StatusBanner
+          message={t('directFutureSchedule')}
+          tone="error"
+        />
+      ) : null}
+
+      <View style={styles.quoteComposerActions}>
+        <Button
+          label={t('cancel')}
+          variant="outline"
+          fullWidth={false}
+          disabled={Boolean(pending)}
+          onPress={onClose}
+        />
+
+        <Button
+          label={t('directSubmitQuote')}
+          fullWidth={false}
+          loading={pending === 'submit_quotation'}
+          disabled={Boolean(pending)}
+          onPress={submit}
+          style={styles.quoteComposerSubmit}
+        />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  fill: { flex: 1 },
-  content: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: 680, padding: Spacing.lg, gap: Spacing.sm },
-  messageList: { paddingVertical: Spacing.sm, gap: Spacing.sm },
-  webMessageList: { flexGrow: 1, justifyContent: 'flex-end' },
-  bubble: { alignSelf: 'flex-start', maxWidth: '86%', backgroundColor: Colors.surface, padding: Spacing.md, borderRadius: Radii.input, gap: Spacing.xs },
-  mine: { alignSelf: 'flex-end', backgroundColor: Colors.surfaceTint },
-  message: { fontFamily: Typography.fonts.bodyRegular, color: Colors.textPrimary, fontSize: Typography.sizes.body },
-  secondary: { fontFamily: Typography.fonts.bodyRegular, color: Colors.textSecondary, fontSize: Typography.sizes.caption },
-  empty: { textAlign: 'center' },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm },
-  input: { minHeight: 46, maxHeight: 150 },
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+
+  fill: {
+    flex: 1,
+  },
+
+  header: {
+    minHeight: 62,
+    paddingHorizontal: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    gap: Spacing.md,
+  },
+
+  headerButton: {
+    width: 40,
+    height: 40,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerPerson: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+  },
+
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  avatarText: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 12,
+    color: Colors.primary,
+  },
+
+  headerCopy: {
+    maxWidth: '78%',
+    minWidth: 0,
+  },
+
+  headerName: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+
+  headerSubtitle: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    color: Colors.primaryBright,
+  },
+
+  centerState: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+
+  dayDivider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.md,
+    paddingTop: Spacing.md,
+  },
+
+  dayLine: {
+    height: 1,
+    width: 28,
+    backgroundColor: Colors.border,
+  },
+
+  dayText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10,
+    letterSpacing: 0.7,
+    color: Colors.textMuted,
+  },
+
+  messageList: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.lg,
+    gap: Spacing.md,
+  },
+
+  messageRow: {
+    width: '100%',
+    alignItems: 'flex-start',
+    gap: 3,
+  },
+
+  messageRowMine: {
+    alignItems: 'flex-end',
+  },
+
+  messageBubble: {
+    maxWidth: '86%',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    borderRadius: Radii.input,
+  },
+
+  theirBubble: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderTopLeftRadius: 6,
+  },
+
+  myBubble: {
+    backgroundColor: Colors.primaryBright,
+    borderTopRightRadius: 6,
+  },
+
+  messageText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    lineHeight: 20,
+    color: Colors.textPrimary,
+  },
+
+  myMessageText: {
+    color: Colors.textInverse,
+  },
+
+  messageTime: {
+    paddingHorizontal: 3,
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 10,
+    color: Colors.textMuted,
+  },
+
+  messageTimeMine: {
+    textAlign: 'right',
+  },
+
+  emptyText: {
+    textAlign: 'center',
+    padding: Spacing.xl,
+    color: Colors.textSecondary,
+    fontFamily: Typography.fonts.bodyRegular,
+  },
+
+  loadOlder: {
+    alignSelf: 'center',
+  },
+
+  quoteMessageRow: {
+    width: '100%',
+    alignItems: 'stretch',
+  },
+
+  quoteCard: {
+    width: '100%',
+    padding: Spacing.md,
+    borderRadius: Radii.input,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+    gap: Spacing.md,
+  },
+
+  quoteCardAccepted: {
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.successBg,
+  },
+
+  quoteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+
+  quoteTitleGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+
+  quoteIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  quoteTitle: {
+    flex: 1,
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
+  },
+
+  quoteStatus: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+
+  quoteStatusAccepted: {
+    backgroundColor: Colors.success,
+    borderColor: Colors.success,
+  },
+
+  quoteStatusDeclined: {
+    backgroundColor: Colors.danger,
+    borderColor: Colors.danger,
+  },
+
+  quoteStatusText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 9,
+    letterSpacing: 0.5,
+    color: Colors.primary,
+  },
+
+  quoteStatusTextInverse: {
+    color: Colors.textInverse,
+  },
+
+  quoteDescription: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    lineHeight: 20,
+    color: Colors.textPrimary,
+  },
+
+  quoteMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+
+  quoteMetaLabel: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  quoteMetaText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+  },
+
+  quoteMetaValue: {
+    flexShrink: 1,
+    textAlign: 'right',
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textPrimary,
+  },
+
+  quoteNotes: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.accentBorder,
+    paddingTop: Spacing.sm,
+    gap: Spacing.xs,
+  },
+
+  quoteTotalRow: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.accentBorder,
+    paddingTop: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  quoteTotalLabel: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+
+  quoteTotal: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 18,
+    color: Colors.success,
+  },
+
+  quoteDecision: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.sm,
+    borderRadius: Radii.input,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+    backgroundColor: Colors.background,
+  },
+
+  quoteDecisionDeclined: {
+    borderColor: Colors.errorBorder,
+  },
+
+  quoteDecisionCopy: {
+    flex: 1,
+    gap: 2,
+  },
+
+  quoteDecisionTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    color: Colors.success,
+    letterSpacing: 0.6,
+  },
+
+  quoteDecisionTitleDeclined: {
+    fontFamily: Typography.fonts.headingBold,
+    color: Colors.danger,
+    letterSpacing: 0.6,
+  },
+
+  quoteActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+
+  quoteActionButton: {
+    flex: 1,
+    height: 46,
+    paddingHorizontal: Spacing.sm,
+  },
+
+  feedback: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xs,
+  },
+
+  closedNotice: {
+    padding: Spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+
+  quoteComposer: {
+    padding: Spacing.md,
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+    borderRadius: Radii.card,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surface,
+    gap: Spacing.sm,
+    maxHeight: '52%',
+  },
+
+  quoteComposerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  quoteComposerTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+
+  quoteFields: {
+    gap: Spacing.sm,
+  },
+
+  quoteInput: {
+    minHeight: 42,
+    borderRadius: Radii.input,
+    borderWidth: 1,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+
+  quoteMultiline: {
+    minHeight: 58,
+    textAlignVertical: 'top',
+  },
+
+  quoteDateRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+
+  quoteDateInput: {
+    flex: 1,
+  },
+
+  quoteTimeInput: {
+    width: 92,
+  },
+
+  quoteComposerActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+  },
+
+  quoteComposerSubmit: {
+    minWidth: 150,
+  },
+
+  composer: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+
+  composerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: Spacing.sm,
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+    borderRadius: Radii.cardLg,
+    borderWidth: 1.25,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.surface,
+  },
+
+  quoteButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surfaceTint,
+  },
+
+  quoteButtonActive: {
+    backgroundColor: Colors.accentBorder,
+  },
+
+  composerInput: {
+    flex: 1,
+    minHeight: 38,
+    maxHeight: 100,
+    paddingVertical: 8,
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+
+  sendButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  sendButtonDisabled: {
+    opacity: 0.45,
+  },
 });

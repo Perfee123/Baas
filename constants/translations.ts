@@ -132,7 +132,7 @@ export const TRANSLATIONS = {
     tabHome: 'Home',
     tabBrowse: 'Browse',
     tabBookings: 'Bookings',
-    tabInbox: 'Inbox',
+    tabInbox: 'Messages',
     tabJobs: 'Jobs',
     tabChats: 'Chats',
     tabProfile: 'Profile',

@@ -3,12 +3,17 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import type { TranslationKey } from '@/constants/translations';
 import type { createClerkSupabaseClient } from '@/lib/supabase';
-import type { DirectBookingAction, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message } from '@/types/database';
+import type { BookingQuotation, DirectBookingAction, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message } from '@/types/database';
 
 export type BookingClient = ReturnType<typeof createClerkSupabaseClient>;
 export type BookingList = 'active' | 'closed' | 'incoming' | 'assigned' | 'all';
 export type BookingPayload = Record<string, string | number | null>;
 export type BookingMessage = Pick<Message, 'id' | 'sender_role' | 'body' | 'created_at'>;
+type DirectBookingListItem = DirectBookingSummary & {
+  worker_id: string | null;
+  messages?: Pick<Message, 'body' | 'created_at'>[];
+  booking_quotations?: Pick<BookingQuotation, 'total_lkr' | 'decision'>[];
+};
 
 const photoBucket = 'direct-request-photos';
 const closedStatuses: DirectBookingStatus[] = ['cancelled', 'rejected', 'completed'];
@@ -78,10 +83,20 @@ export async function createDirectBooking(client: BookingClient, input: {
   return data;
 }
 
-export async function listDirectBookings(client: BookingClient, list: BookingList, limit: number) {
-  let query = client.from('jobs').select(
-    'id,title,request_worker_name,issue_description,area,scheduled_for,status,worker_accepted_at,updated_at',
-  ).eq('is_direct_request', true);
+export async function listDirectBookings(client: BookingClient, list: BookingList, limit: number, chat = false) {
+  const columns = 'id,title,worker_id,request_worker_name,issue_description,area,scheduled_for,status,worker_accepted_at,updated_at';
+  let query = client.from('jobs').select(chat
+    ? `${columns},messages(body,created_at)`
+    : `${columns},booking_quotations(total_lkr,decision)`).eq('is_direct_request', true);
+
+  if (chat) {
+    query = query.order('created_at', { ascending: false, referencedTable: 'messages' })
+      .order('id', { ascending: false, referencedTable: 'messages' })
+      .limit(1, { referencedTable: 'messages' });
+  } else {
+    query = query.order('version', { ascending: false, referencedTable: 'booking_quotations' })
+      .limit(1, { referencedTable: 'booking_quotations' });
+  }
 
   if (list === 'active') query = query.not('status', 'in', `(${closedStatuses.join(',')})`);
   if (list === 'closed') query = query.in('status', closedStatuses);
@@ -91,7 +106,7 @@ export async function listDirectBookings(client: BookingClient, list: BookingLis
   const { data, error } = await query.order('updated_at', { ascending: false })
     .order('id', { ascending: false }).limit(limit + 1);
   if (error) throw error;
-  const bookings = data as DirectBookingSummary[];
+  const bookings = data as DirectBookingListItem[];
   return { bookings: bookings.slice(0, limit), hasMore: bookings.length > limit };
 }
 
