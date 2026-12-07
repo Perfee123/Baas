@@ -132,6 +132,27 @@ export function validateSriLankaPhone(input: string): string | null {
 }
 
 /**
+ * Normalizes a Sri Lankan NIC string (removes spaces/hyphens, uppercases trailing V/X).
+ */
+export function normalizeSriLankaNic(input: string): string {
+  return input.replace(/[\s-]/g, '').toUpperCase();
+}
+
+/**
+ * Validates Sri Lankan NIC (old: 9 digits + V/X; new: 12 digits).
+ */
+export function validateSriLankaNic(input: string): string | null {
+  const nic = normalizeSriLankaNic(input);
+  if (!nic) {
+    return 'Please enter your NIC number.';
+  }
+  if (!/^(?:\d{9}[VX]|\d{12})$/.test(nic)) {
+    return 'Enter a valid Sri Lankan NIC (e.g., 951234567V or 199512304567).';
+  }
+  return null;
+}
+
+/**
  * Formats an LKR numeric amount cleanly (e.g., "LKR 2,200").
  */
 export function formatLkr(amount: number): string {

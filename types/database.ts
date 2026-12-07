@@ -113,6 +113,18 @@ export interface ServiceCategory {
   created_at: string;
 }
 
+export interface WorkerDaySchedule {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface WorkerWorkingHours {
+  monFri: WorkerDaySchedule;
+  saturday: WorkerDaySchedule;
+  sunday: WorkerDaySchedule;
+}
+
 export interface Worker {
   id: string;
   user_id: string | null;
@@ -123,6 +135,9 @@ export interface Worker {
   completed_jobs: number;
   distance_km: number;
   location_area: string;
+  work_places?: string[];
+  working_hours?: WorkerWorkingHours | null;
+  years_experience?: string | null;
   phone: string | null;
   avatar_url: string | null;
   is_verified: boolean;
