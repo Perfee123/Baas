@@ -21,7 +21,6 @@ import { Button } from '@/components/ui/Button';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
 
@@ -89,7 +88,6 @@ export default function WorkerReviewsScreen() {
   const insets = useSafeAreaInsets();
   const { workerId } = useLocalSearchParams<{ workerId?: string | string[] }>();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
   const { worker, isResolving } = useResolvedWorker(workerId);
 
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -104,7 +102,7 @@ export default function WorkerReviewsScreen() {
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('reviews')
+          .from('worker_directory_reviews')
           .select('id, rating, comment, created_at')
           .eq('worker_id', worker.id)
           .order('created_at', { ascending: false })
@@ -193,9 +191,8 @@ export default function WorkerReviewsScreen() {
     router.push({ pathname: '/book-service', params: { workerId: worker.id } });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
-    router.push({ pathname: '/chat/[id]', params: { id: thread.id } });
+  const handleChat = () => {
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   return (
@@ -355,7 +352,7 @@ export default function WorkerReviewsScreen() {
 
       {/* Sticky Bottom CTA Bar */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 10) }]}>
-        <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+        <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
           <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
             {t('chatLabel')}

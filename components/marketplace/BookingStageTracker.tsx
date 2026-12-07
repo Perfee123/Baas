@@ -13,13 +13,16 @@ import {
   BadgeCheck,
   CalendarCheck,
   Check,
+  ClipboardCheck,
   Clock,
   Flag,
   MessageSquare,
   Navigation,
   Wrench,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import type { TranslationKey } from '@/constants/translations';
 import type { ChatThreadItem, CustomerJobItem } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { hapticLight } from '@/utils/haptics';
@@ -29,6 +32,13 @@ export const TRACKER_STAGES = [
   { key: 'en_route', labelKey: 'stageOnTheWay' as const, Icon: Navigation },
   { key: 'in_progress', labelKey: 'stageInProgress' as const, Icon: Wrench },
   { key: 'done', labelKey: 'stageDone' as const, Icon: Flag },
+] as const;
+
+export const DIRECT_TRACKER_STAGES = [
+  { key: 'requested', labelKey: 'directSent', Icon: ClipboardCheck },
+  TRACKER_STAGES[0],
+  TRACKER_STAGES[2],
+  TRACKER_STAGES[3],
 ] as const;
 
 export function getTrackerInfo(job: CustomerJobItem, thread?: ChatThreadItem) {
@@ -88,21 +98,52 @@ export function BookingStageTracker({
   onPressCard,
   onPressChat,
 }: BookingStageTrackerProps) {
-  const { t } = useLanguage();
   const { stageIndex, stageTitleKey, etaBadge } = useMemo(
     () => getTrackerInfo(job, thread),
     [job, thread]
   );
 
-  const progress = useSharedValue(stageIndex / 3);
+  return (
+    <BookingProgressTracker
+      workerName={job.workerName}
+      workerAvatar={job.workerAvatar}
+      verified
+      stageIndex={stageIndex}
+      stageTitleKey={stageTitleKey}
+      badge={etaBadge}
+      title={showJobTitle ? job.title : undefined}
+      onPressCard={onPressCard}
+      onPressChat={onPressChat}
+    />
+  );
+}
+
+export function BookingProgressTracker({
+  workerName, workerAvatar, verified, stageIndex, stageTitleKey, badge, title, onPressCard, onPressChat,
+  stages = TRACKER_STAGES,
+}: {
+  workerName: string;
+  workerAvatar?: string | null;
+  verified?: boolean;
+  stageIndex: number;
+  stageTitleKey: TranslationKey;
+  badge?: string;
+  title?: string;
+  onPressCard?: () => void;
+  onPressChat?: () => void;
+  stages?: readonly { key: string; labelKey: TranslationKey; Icon: LucideIcon }[];
+}) {
+  const { t } = useLanguage();
+  const fraction = Math.max(0, stageIndex) / (stages.length - 1);
+  const progress = useSharedValue(fraction);
   const pulse = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withTiming(stageIndex / 3, {
+    progress.value = withTiming(fraction, {
       duration: 320,
       easing: Easing.out(Easing.cubic),
     });
-  }, [progress, stageIndex]);
+  }, [progress, fraction]);
 
   useEffect(() => {
     pulse.value = withRepeat(
@@ -124,7 +165,7 @@ export function BookingStageTracker({
     opacity: 0.42 - pulse.value * 0.38,
   }));
 
-  const initials = job.workerName
+  const initials = workerName
     .split(' ')
     .map((part) => part[0])
     .join('')
@@ -133,12 +174,12 @@ export function BookingStageTracker({
 
   const content = (
     <View style={styles.trackerBox}>
-      {showJobTitle ? (
+      {title ? (
         <View style={styles.headerStrip}>
           <View style={styles.liveDotRow}>
             <View style={styles.liveDot} />
             <Text numberOfLines={1} style={styles.jobTitleTop}>
-              {job.title}
+              {title}
             </Text>
           </View>
           {onPressChat ? (
@@ -161,9 +202,9 @@ export function BookingStageTracker({
         <View style={styles.trackerWorkerLeft}>
           <View style={styles.trackerAvatarWrap}>
             <Text style={styles.trackerAvatarInitials}>{initials || 'BP'}</Text>
-            {job.workerAvatar ? (
+            {workerAvatar ? (
               <Image
-                source={{ uri: job.workerAvatar }}
+                source={{ uri: workerAvatar }}
                 style={styles.trackerAvatarImg}
                 contentFit="cover"
                 cachePolicy="memory-disk"
@@ -174,9 +215,9 @@ export function BookingStageTracker({
           <View style={styles.trackerWorkerMeta}>
             <View style={styles.trackerNameRow}>
               <Text numberOfLines={1} style={styles.trackerWorkerName}>
-                {job.workerName}
+                {workerName}
               </Text>
-              <BadgeCheck size={14} color={Colors.primaryBright} />
+              {verified ? <BadgeCheck size={14} color={Colors.primaryBright} /> : null}
             </View>
             <Text numberOfLines={1} style={styles.trackerStageLabel}>
               {t(stageTitleKey)}
@@ -184,12 +225,12 @@ export function BookingStageTracker({
           </View>
         </View>
 
-        <View style={styles.trackerEtaPill}>
-          <Clock size={12} color={Colors.primary} />
-          <Text numberOfLines={1} style={styles.trackerEtaText}>
-            {etaBadge}
-          </Text>
-        </View>
+        {badge ? (
+          <View style={styles.trackerEtaPill}>
+            <Clock size={12} color={Colors.primary} />
+            <Text numberOfLines={1} style={styles.trackerEtaText}>{badge}</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.stepperWrap}>
@@ -198,7 +239,7 @@ export function BookingStageTracker({
         </View>
 
         <View style={styles.stepperNodesRow}>
-          {TRACKER_STAGES.map((stage, idx) => {
+          {stages.map((stage, idx) => {
             const isCompleted = idx < stageIndex;
             const isActive = idx === stageIndex;
             const IconComp = stage.Icon;
@@ -226,7 +267,7 @@ export function BookingStageTracker({
                   </View>
                 </View>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.stepperLabel,
                     (isCompleted || isActive) && styles.stepperLabelActive,

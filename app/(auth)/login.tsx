@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
-import { useSignIn } from '@clerk/expo';
+import { useClerk, useSignIn } from '@clerk/expo';
+import { authDiagnostic } from '@/utils/authDiagnostics';
 import { Lock, Mail } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { BaasLogo } from '@/components/ui/BaasLogo';
@@ -18,6 +19,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const { t } = useLanguage();
   const { signIn, fetchStatus } = useSignIn();
+  const clerk = useClerk();
   const { isOffline, checkNow, markOfflineSuspected } = useNetworkStatus();
   const passwordRef = useRef<TextInput>(null);
 
@@ -85,12 +87,15 @@ export default function LoginScreen() {
     }
 
     setSubmitting(true);
+    let operation = 'clerk.signIn.reset';
     try {
       await signIn.reset();
+      operation = 'clerk.signIn.password';
       const { error } = await signIn.password({
         emailAddress: cleanEmail,
         password,
       });
+      authDiagnostic(operation, Boolean(clerk.session), { error, source: 'clerk', outcome: error ? 'failed' : signIn.status ?? undefined });
 
       if (error) {
         applyClerkError(error);
@@ -98,11 +103,13 @@ export default function LoginScreen() {
       }
 
       if (signIn.status === 'complete') {
+        operation = 'clerk.signIn.finalize';
         const { error: finalizeError } = await signIn.finalize({
           navigate: ({ session }) => {
             if (session?.currentTask) return;
           },
         });
+        authDiagnostic(operation, Boolean(clerk.session), { error: finalizeError, source: 'clerk' });
 
         if (finalizeError) {
           applyClerkError(finalizeError);
@@ -123,6 +130,7 @@ export default function LoginScreen() {
 
       setFormError(t('authSignInFailed'));
     } catch (err) {
+      authDiagnostic(operation, Boolean(clerk.session), { error: err, source: 'clerk' });
       applyClerkError(err);
     } finally {
       setSubmitting(false);

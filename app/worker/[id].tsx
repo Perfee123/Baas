@@ -30,11 +30,11 @@ import {
   Star,
 } from 'lucide-react-native';
 import { useResolvedWorker } from '@/components/marketplace/WorkerProfileModal';
+import { useWorkerHiringAvailability } from '@/components/marketplace/useWorkerHiringAvailability';
 import { HomeMap } from '@/components/ui/HomeMap';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
 import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import { formatLkr } from '@/utils/validation';
@@ -93,8 +93,8 @@ export default function WorkerDetailScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
   const { worker, isResolving } = useResolvedWorker(id);
+  const hiring = useWorkerHiringAvailability(worker?.id);
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -112,7 +112,7 @@ export default function WorkerDetailScreen() {
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('reviews')
+          .from('worker_directory_reviews')
           .select('id, rating, comment, created_at')
           .eq('worker_id', worker.id)
           .order('created_at', { ascending: false })
@@ -208,12 +208,8 @@ export default function WorkerDetailScreen() {
     });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: thread.id },
-    });
+  const handleChat = () => {
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   const handleShare = async () => {
@@ -320,7 +316,7 @@ export default function WorkerDetailScreen() {
                 </Text>
               )}
             </View>
-            {worker.is_available ? <View style={styles.onlineDot} /> : null}
+            {hiring.data ? <View style={styles.onlineDot} /> : null}
           </Animated.View>
 
           {/* Name + Verified + Pills */}
@@ -518,16 +514,17 @@ export default function WorkerDetailScreen() {
 
       {/* Sticky Bottom CTA Bar (Rounded Pill Chat + Book Now) */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 10) }]}>
-        <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+        <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
           <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
             {t('chatLabel')}
           </Text>
         </Pressable>
 
-        <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
+        <Pressable onPress={handleBook} disabled={hiring.data !== true}
+          style={[styles.bookCtaBtn, hiring.data !== true && { opacity: 0.65 }]}>
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
-            {t('bookNow')}
+            {t(hiring.loading ? 'loadingText' : hiring.data ? 'bookNow' : 'directWorkerUnavailable')}
           </Text>
         </Pressable>
       </View>

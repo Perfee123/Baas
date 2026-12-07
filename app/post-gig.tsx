@@ -53,6 +53,7 @@ import { getCategoryLabel, type TranslationKey } from '@/constants/translations'
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
+import { saveGigCheckoutDraft } from '@/lib/customerPrefs';
 import { useLanguage } from '@/context/LanguageContext';
 import type { ServiceCategory } from '@/types/database';
 import { formatLkr, sanitizeTextInput } from '@/utils/validation';
@@ -722,13 +723,16 @@ export default function PostGigScreen() {
         contactPrefLabel: contactLabel,
         photoUrls: photos,
       };
-      router.push({
-        pathname: '/checkout',
-        params: {
-          mode: 'gig',
-          gigPayload: JSON.stringify(payload),
-        },
-      });
+      if (!profile) return;
+      setSubmitting(true);
+      try {
+        const draftId = await saveGigCheckoutDraft(profile.id, payload);
+        router.push({ pathname: '/checkout', params: { mode: 'gig', draftId } });
+      } catch {
+        setTermsError(t('missingGigDetailsSub'));
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 

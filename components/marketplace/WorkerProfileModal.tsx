@@ -35,8 +35,9 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
-import type { Worker } from '@/types/database';
+import type { DirectoryWorker as Worker } from '@/types/database';
 import { formatLkr } from '@/utils/validation';
+import { useWorkerHiringAvailability } from './useWorkerHiringAvailability';
 
 export function useResolvedWorker(rawId?: string | string[]) {
   const { workers, categories, jobs, threads, marketplaceLoading } = useAppState();
@@ -63,8 +64,8 @@ export function useResolvedWorker(rawId?: string | string[]) {
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
+          .from('worker_directory')
+          .select('*')
           .eq('id', targetId)
           .maybeSingle();
         if (!active) return;
@@ -165,7 +166,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
   const { width: screenWidth } = useWindowDimensions();
   const router = useRouter();
   const { language, t } = useLanguage();
-  const { openOrCreateThreadForWorker } = useAppState();
+  const hiring = useWorkerHiringAvailability(visible ? worker?.id : undefined);
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -183,7 +184,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
     void (async () => {
       try {
         const { data, error } = await supabase
-          .from('reviews')
+          .from('worker_directory_reviews')
           .select('id, rating, comment, created_at')
           .eq('worker_id', worker.id)
           .order('created_at', { ascending: false })
@@ -265,13 +266,9 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
     });
   };
 
-  const handleChat = async () => {
-    const thread = await openOrCreateThreadForWorker(worker);
+  const handleChat = () => {
     onClose();
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: thread.id },
-    });
+    router.push({ pathname: '/book-service', params: { workerId: worker.id, fromChat: '1' } });
   };
 
   const handleShare = async () => {
@@ -379,7 +376,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
                   </Text>
                 )}
               </View>
-              {worker.is_available ? <View style={styles.onlineDot} /> : null}
+              {hiring.data ? <View style={styles.onlineDot} /> : null}
             </Animated.View>
 
             {/* Name + Verified + Pills */}
@@ -536,16 +533,17 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
 
         {/* Sticky Bottom CTA Bar (Chat + Book Now) */}
         <View style={[styles.bottomBar, { paddingBottom: Math.max(18, insets.bottom + 12) }]}>
-          <Pressable onPress={() => void handleChat()} style={styles.chatCtaBtn}>
+          <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
             <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
               {t('chatLabel')}
             </Text>
           </Pressable>
 
-          <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
+          <Pressable onPress={handleBook} disabled={hiring.data !== true}
+            style={[styles.bookCtaBtn, hiring.data !== true && { opacity: 0.65 }]}>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
-              {t('bookNow')}
+              {t(hiring.loading ? 'loadingText' : hiring.data ? 'bookNow' : 'directWorkerUnavailable')}
             </Text>
           </Pressable>
         </View>

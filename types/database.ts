@@ -2,6 +2,97 @@ export type UserRole = 'customer' | 'worker' | 'admin';
 
 export type BookingType = 'direct' | 'public_post';
 
+export type DirectBookingStatus =
+  | 'discussing'
+  | 'awaiting_deposit'
+  | 'confirmed'
+  | 'in_progress'
+  | 'awaiting_customer_confirmation'
+  | 'awaiting_balance'
+  | 'completed'
+  | 'cancelled'
+  | 'rejected'
+  | 'disputed';
+
+export interface DirectBookingSummary {
+  id: string;
+  title: string;
+  request_worker_name: string;
+  issue_description: string;
+  area: string;
+  scheduled_for: string | null;
+  status: DirectBookingStatus;
+  worker_accepted_at: string | null;
+  updated_at: string;
+}
+
+export interface BookingQuotation {
+  id: string;
+  version: number;
+  total_lkr: number;
+  deposit_minor_units?: number | null;
+  work_description: string;
+  duration_minutes: number;
+  proposed_schedule: string | null;
+  notes: string | null;
+  decision: 'accepted' | 'declined' | null;
+  responded_at: string | null;
+  created_at: string;
+}
+
+export type SimulatedPaymentStage = 'deposit' | 'balance';
+export type SimulatedPaymentOutcome = 'succeeded' | 'failed';
+
+export interface DirectBookingPayment {
+  status: PaymentStatus;
+  quotation_version: number | null;
+  total_minor_units: number | null;
+  deposit_minor_units: number | null;
+  balance_minor_units: number | null;
+  deposit_paid: boolean;
+}
+
+export interface SimulatedPaymentTransaction {
+  id: string;
+  quotation_version: number;
+  stage: SimulatedPaymentStage;
+  amount_minor_units: number;
+  outcome: SimulatedPaymentOutcome;
+  is_simulated: true;
+  created_at: string;
+}
+
+export type DirectBookingAction =
+  | 'accept_request'
+  | 'reject_request'
+  | 'cancel_request'
+  | 'submit_quotation'
+  | 'accept_quotation'
+  | 'decline_quotation'
+  | 'start_work'
+  | 'finish_work'
+  | 'confirm_work'
+  | 'send_message';
+
+export interface DirectBookingSnapshot {
+  job: DirectBookingSummary & {
+    customer_id: string;
+    worker_id: string | null;
+    rejection_reason: string | null;
+    shared_issue_photos: string[];
+  };
+  address: string | null;
+  payment?: DirectBookingPayment;
+  quotations: BookingQuotation[];
+  events: {
+    id: string;
+    actor_role: 'worker' | 'customer' | 'system';
+    action: Exclude<DirectBookingAction, 'send_message'> | 'request_created'
+      | 'simulated_deposit_succeeded' | 'simulated_balance_succeeded';
+    created_at: string;
+  }[];
+}
+
 export type JobStatus =
   | 'open'
   | 'pending_approval'
@@ -13,7 +104,7 @@ export type JobStatus =
 
 export type PaymentMethod = 'stripe' | 'cash';
 
-export type PaymentStatus = 'unpaid' | 'upfront_paid' | 'paid' | 'cash_deposited';
+export type PaymentStatus = 'unpaid' | 'upfront_paid' | 'partially_paid' | 'paid' | 'cash_deposited';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'superseded';
 
@@ -27,7 +118,10 @@ export interface Profile {
   home_address: string | null;
   avatar_url: string | null;
   role: UserRole;
+  role_selected: boolean;
   onboarding_completed: boolean;
+  customer_onboarding_retained: boolean;
+  worker_onboarding_retained: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -65,6 +159,8 @@ export interface Worker {
   updated_at: string;
   category?: ServiceCategory;
 }
+
+export type DirectoryWorker = Omit<Worker, 'user_id' | 'phone'>;
 
 export interface Job {
   id: string;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Animated, {
@@ -10,6 +10,7 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { Check, User, Wrench } from 'lucide-react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
+import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 import { Button } from '@/components/ui/Button';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
@@ -25,7 +26,6 @@ interface RoleOption {
   titleKey: TranslationKey;
   subtitleKey: TranslationKey;
   badgeKey: TranslationKey;
-  disabled?: boolean;
   Icon: typeof User;
 }
 
@@ -41,8 +41,7 @@ const ROLE_OPTIONS: RoleOption[] = [
     role: 'worker',
     titleKey: 'roleSkilledProTitle',
     subtitleKey: 'roleSkilledProSub',
-    badgeKey: 'roleUnderMaintenance',
-    disabled: true,
+    badgeKey: 'workerAccount',
     Icon: Wrench,
   },
 ];
@@ -65,46 +64,35 @@ function RoleCard({
     transform: [{ scale: scale.value }],
   }));
 
-  const { Icon, disabled } = option;
+  const { Icon } = option;
 
   return (
     <Animated.View entering={FadeIn.delay(index * 50).duration(160)}>
       <AnimatedPressable
-        disabled={disabled}
         onPress={() => {
-          if (disabled) return;
           if (Platform.OS !== 'web') {
             void Haptics.selectionAsync();
           }
           onSelect();
         }}
         onPressIn={() => {
-          if (disabled) return;
           scale.value = withTiming(0.985, { duration: 100 });
         }}
         onPressOut={() => {
-          if (disabled) return;
           scale.value = withTiming(1, { duration: 120 });
         }}
         accessibilityRole="radio"
-        accessibilityState={{ selected, disabled: Boolean(disabled) }}
+        accessibilityState={{ selected }}
         style={[
           styles.roleCard,
-          selected && !disabled && styles.roleCardSelected,
-          disabled && styles.roleCardDisabled,
+          selected && styles.roleCardSelected,
           animatedStyle,
         ]}>
         <View style={styles.cardTopRow}>
-          <View style={[styles.iconBox, selected && !disabled && styles.iconBoxSelected]}>
+          <View style={[styles.iconBox, selected && styles.iconBoxSelected]}>
             <Icon
               size={22}
-              color={
-                disabled
-                  ? Colors.textTertiary
-                  : selected
-                    ? Colors.textInverse
-                    : Colors.textPrimary
-              }
+              color={selected ? Colors.textInverse : Colors.textPrimary}
               strokeWidth={2}
             />
           </View>
@@ -113,28 +101,24 @@ function RoleCard({
             <View
               style={[
                 styles.badgePill,
-                selected && !disabled && styles.badgePillSelected,
-                disabled && styles.badgePillMaintenance,
+                selected && styles.badgePillSelected,
               ]}>
               <Text
                 style={[
                   styles.badgeText,
-                  selected && !disabled && styles.badgeTextSelected,
-                  disabled && styles.badgeTextMaintenance,
+                  selected && styles.badgeTextSelected,
                 ]}>
                 {t(option.badgeKey)}
               </Text>
             </View>
 
-            {!disabled ? (
-              <View style={[styles.radioCircle, selected && styles.radioCircleSelected]}>
-                {selected ? <Check size={13} color={Colors.textInverse} strokeWidth={3} /> : null}
-              </View>
-            ) : null}
+            <View style={[styles.radioCircle, selected && styles.radioCircleSelected]}>
+              {selected ? <Check size={13} color={Colors.textInverse} strokeWidth={3} /> : null}
+            </View>
           </View>
         </View>
 
-        <Text style={[styles.cardTitle, disabled && styles.cardTitleDisabled]}>
+        <Text style={styles.cardTitle}>
           {t(option.titleKey)}
         </Text>
         <Text style={styles.cardSubtitle}>{t(option.subtitleKey)}</Text>
@@ -146,15 +130,32 @@ function RoleCard({
 export default function ChooseRoleScreen() {
   const router = useRouter();
   const { t } = useLanguage();
-  const { setRole, signOut } = useAuth();
+  const { client, profile, setRole, signOut } = useAuth();
 
-  const [selectedRole, setSelectedRole] = useState<BaasRole>('customer');
+  const [selectedRole, setSelectedRole] = useState<BaasRole>(profile?.onboardingCompleted ? 'worker' : 'customer');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [savedRole, setSavedRole] = useState<BaasRole>();
+  const readWorkerSupport = useCallback(async () => {
+    const { error } = await client.rpc('get_my_worker_profile').retry(false);
+    if (error) throw error;
+    return true;
+  }, [client]);
+  const workerSupport = useFocusedBookingQuery(readWorkerSupport, 0);
+  const workerUnavailable = selectedRole === 'worker' && workerSupport.unavailable;
+
+  useEffect(() => {
+    if (!savedRole || profile?.role !== savedRole || !profile.roleSelected) return;
+    router.replace(!profile.onboardingCompleted ? '/(auth)/about-you' : savedRole === 'worker' ? '/(worker)' : '/(tabs)');
+  }, [profile?.onboardingCompleted, profile?.role, profile?.roleSelected, router, savedRole]);
 
   const handleBack = async () => {
     if (router.canGoBack()) {
       router.back();
+      return;
+    }
+    if (profile?.role === 'customer' && profile.onboardingCompleted) {
+      router.replace('/(tabs)/profile');
       return;
     }
     await signOut();
@@ -162,11 +163,12 @@ export default function ChooseRoleScreen() {
   };
 
   const handleContinue = async () => {
+    if (saving || savedRole || workerUnavailable) return;
     setErrorMessage(null);
     setSaving(true);
     try {
-      await setRole(selectedRole);
-      router.replace('/(auth)/about-you');
+      const saved = await setRole(selectedRole);
+      setSavedRole(saved.role === 'worker' ? 'worker' : 'customer');
     } catch (err) {
       setErrorMessage(formatClerkError(err));
     } finally {
@@ -181,7 +183,7 @@ export default function ChooseRoleScreen() {
       onBack={handleBack}
       header={
         <View style={styles.header}>
-          <Text style={styles.eyebrow}>{t('step1Of2')}</Text>
+          {!profile?.onboardingCompleted ? <Text style={styles.eyebrow}>{t('step1Of2')}</Text> : null}
           <Text style={styles.heading}>{t('howWillYouUse')}</Text>
           <Text style={styles.subheading}>{t('chooseRoleSub')}</Text>
         </View>
@@ -193,12 +195,17 @@ export default function ChooseRoleScreen() {
             option={option}
             index={index}
             selected={selectedRole === option.role}
-            onSelect={() => setSelectedRole(option.role)}
+            onSelect={() => { setErrorMessage(null); setSelectedRole(option.role); }}
           />
         ))}
       </View>
 
       <View style={styles.actionWrap}>
+        {workerUnavailable ? <>
+          <StatusBanner message={t('workerRegistrationUnavailable')} tone="info" />
+          <Button label={t('retry')} variant="outline" loading={workerSupport.refreshing}
+            onPress={() => void workerSupport.refresh(true)} />
+        </> : null}
         {errorMessage ? (
           <View style={styles.bannerWrap}>
             <StatusBanner message={errorMessage} tone="error" />
@@ -208,6 +215,7 @@ export default function ChooseRoleScreen() {
           label={t('continue')}
           onPress={handleContinue}
           loading={saving}
+          disabled={workerUnavailable || Boolean(savedRole)}
         />
       </View>
     </AuthScaffold>
@@ -257,11 +265,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.accent,
     backgroundColor: Colors.background,
   },
-  roleCardDisabled: {
-    opacity: 0.72,
-    backgroundColor: Colors.surfaceSecondary,
-    borderColor: Colors.border,
-  },
   cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -299,10 +302,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accentSoft,
     borderColor: Colors.accentBorder,
   },
-  badgePillMaintenance: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
-  },
   badgeText: {
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: Typography.sizes.micro,
@@ -310,9 +309,6 @@ const styles = StyleSheet.create({
   },
   badgeTextSelected: {
     color: Colors.textPrimary,
-  },
-  badgeTextMaintenance: {
-    color: Colors.warning,
   },
   radioCircle: {
     width: 24,
@@ -333,9 +329,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.h2,
     color: Colors.textPrimary,
     letterSpacing: -0.3,
-  },
-  cardTitleDisabled: {
-    color: Colors.textSecondary,
   },
   cardSubtitle: {
     fontFamily: Typography.fonts.bodyRegular,

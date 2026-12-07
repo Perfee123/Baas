@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { DirectBookingList } from '@/components/marketplace/DirectBookingList';
 import {
   ActivityIndicator,
   Pressable,
@@ -432,7 +433,6 @@ export default function ChatsScreen() {
             ]}
           />
         </View>
-
         {segment === 'active' && liveThreads.length > 0 ? (
           liveThreads.length > 1 ? (
             <ScrollView
@@ -448,25 +448,14 @@ export default function ChatsScreen() {
         ) : null}
 
         <Text style={styles.sectionTitle}>{t('messagesSection')}</Text>
+        <DirectBookingList
+          list={segment === 'completed' ? 'closed' : 'active'}
+          chat
+          showEmpty={visibleThreads.length === 0}
+          search={query}
+        />
 
-        {visibleThreads.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <MessageSquare size={24} color={Colors.primaryBright} />
-            <Text style={styles.emptyTitle}>
-              {query.trim() ? t('noMatchingChats') : t('noConversationsYet')}
-            </Text>
-            <Text style={styles.emptyBody}>
-              {query.trim()
-                ? `“${query.trim()}”`
-                : t('noConversationsBody')}
-            </Text>
-            {searchOpen || query.trim() ? (
-              <Pressable onPress={closeSearch} style={styles.exitSearchChip}>
-                <Text style={styles.exitSearchChipText}>{t('backToAllChats')}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
+        {visibleThreads.length > 0 ? (
           <View style={styles.threadList}>
             {visibleThreads.map((thread) => (
               <Pressable
@@ -512,7 +501,7 @@ export default function ChatsScreen() {
               </Pressable>
             ))}
           </View>
-        )}
+        ) : null}
       </ScrollView>
 
       {/* Happening Right Now: Live Gig & Invoice Sheet */}
@@ -834,20 +823,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.callout,
     color: Colors.primary,
   },
-  exitSearchChip: {
-    marginTop: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceTint,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-  },
-  exitSearchChipText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: Typography.sizes.caption,
-    color: Colors.primary,
-  },
   segmentWrap: {
     marginBottom: Spacing.xl,
   },
@@ -1036,27 +1011,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.h3,
     color: Colors.textPrimary,
     marginBottom: Spacing.md,
-  },
-  emptyBox: {
-    padding: Spacing.xxl,
-    borderRadius: Radii.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    gap: 6,
-  },
-  emptyTitle: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.body,
-    color: Colors.textPrimary,
-    marginTop: 4,
-  },
-  emptyBody: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textSecondary,
-    textAlign: 'center',
   },
   threadList: {
     gap: Spacing.xs,

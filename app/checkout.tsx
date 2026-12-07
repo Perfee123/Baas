@@ -50,6 +50,7 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { getGigCheckoutDraft } from '@/lib/customerPrefs';
 import type { PaymentMethod, ServiceCategory } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
 import { type PdfLineItem, shareReceiptPdf } from '@/utils/pdfGenerator';
@@ -141,10 +142,10 @@ function AnimatedSuccessAura() {
 export default function CheckoutScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { jobId, mode, gigPayload } = useLocalSearchParams<{
+  const { jobId, mode, draftId } = useLocalSearchParams<{
     jobId?: string;
     mode?: string;
-    gigPayload?: string;
+    draftId?: string;
   }>();
   const { t } = useLanguage();
   const { profile } = useAuth();
@@ -152,16 +153,23 @@ export default function CheckoutScreen() {
 
   const isGigMode = mode === 'gig';
 
-  const gigDraft = useMemo<GigCheckoutPayload | null>(() => {
-    if (!isGigMode || !gigPayload) return null;
-    try {
-      const parsed = JSON.parse(gigPayload) as GigCheckoutPayload;
-      if (!parsed || typeof parsed.title !== 'string') return null;
-      return parsed;
-    } catch {
-      return null;
-    }
-  }, [gigPayload, isGigMode]);
+  const profileId = profile?.id;
+  const [loadedDraft, setLoadedDraft] = useState<{
+    profileId: string;
+    id: string;
+    payload: GigCheckoutPayload | null;
+  } | null>(null);
+  const currentDraft = loadedDraft?.id === draftId && loadedDraft?.profileId === profileId ? loadedDraft : null;
+  const gigDraft = currentDraft?.payload ?? null;
+
+  useEffect(() => {
+    if (!isGigMode || !profileId || !draftId) return;
+    let active = true;
+    void getGigCheckoutDraft<GigCheckoutPayload>(profileId, draftId).then((payload) => {
+      if (active) setLoadedDraft({ profileId, id: draftId, payload });
+    });
+    return () => { active = false; };
+  }, [draftId, isGigMode, profileId]);
 
   const gigCategory = useMemo<ServiceCategory | null>(() => {
     if (!gigDraft) return null;
@@ -182,7 +190,7 @@ export default function CheckoutScreen() {
   }, [categories, gigDraft]);
 
   const job = useMemo(
-    () => (isGigMode ? null : jobs.find((j) => j.id === jobId) ?? jobs[0] ?? null),
+    () => (isGigMode ? null : jobs.find((j) => j.id === jobId) ?? null),
     [isGigMode, jobId, jobs]
   );
 
@@ -375,6 +383,14 @@ export default function CheckoutScreen() {
       setDownloadingPdf(false);
     }
   };
+
+  if (isGigMode && profileId && draftId && !currentDraft) {
+    return (
+      <View style={[styles.centerRoot, { paddingTop: insets.top }]}>
+        <ConstructionLoader message={t('preparingBaas')} />
+      </View>
+    );
+  }
 
   if (isGigMode && !gigDraft) {
     return (

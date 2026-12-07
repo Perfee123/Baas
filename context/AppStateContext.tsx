@@ -1,14 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  type AppNotification,
   DEFAULT_ADDRESSES,
   DEFAULT_CARDS,
+  accountStorageKey,
   getActiveAddressId,
   getRecentContactIds,
   getSavedAddresses,
   getSavedCards,
-  SAMPLE_NOTIFICATIONS,
   saveActiveAddressId,
   saveRecentContactIds,
   saveSavedAddresses,
@@ -17,6 +16,7 @@ import {
   type SavedCard,
 } from '@/lib/customerPrefs';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import type {
   ApprovalStatus,
   BookingType,
@@ -24,7 +24,7 @@ import type {
   PaymentMethod,
   PaymentStatus,
   ServiceCategory,
-  Worker,
+  DirectoryWorker as Worker,
 } from '@/types/database';
 
 export interface CustomerJobItem {
@@ -449,250 +449,10 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
 ];
 
-const INITIAL_THREADS: ChatThreadItem[] = [
-  {
-    id: 'thread-1',
-    jobId: 'job-demo-1',
-    workerId: '99759d8f-e8cc-4cf2-a94f-1a25adff2623',
-    workerName: 'Saman Kumara',
-    workerRole: 'Expert Plumber',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
-    status: 'active',
-    etaText: 'Arriving in 15 mins',
-    lastMessage: 'Sent an approval request for U-bend pipe replacement.',
-    lastTime: '10:52 AM',
-    unread: 1,
-    messages: [
-      {
-        id: 'm-1',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Hello! I received your booking for the kitchen sink leak. Could you send a quick photo of the pipes under the sink?',
-        timeLabel: '10:45 AM',
-      },
-      {
-        id: 'm-2',
-        senderRole: 'customer',
-        type: 'text',
-        text: 'Hi Saman, sure! Sending it right away.',
-        timeLabel: '10:48 AM',
-      },
-      {
-        id: 'm-3',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Thanks! I see the issue. I will need to replace the U-bend pipe. Sending an approval request for the additional materials.',
-        timeLabel: '10:51 AM',
-      },
-      {
-        id: 'm-4',
-        senderRole: 'worker',
-        type: 'approval_card',
-        timeLabel: '10:52 AM',
-        approval: {
-          id: 'appr-1',
-          dateTimeLabel: 'Today, 10:30 AM',
-          baseRateLkr: 4000,
-          estimatedHours: 2,
-          items: [
-            { name: 'PVC U-Bend Pipe', priceLkr: 850 },
-            { name: 'Sealant Tape', priceLkr: 150 },
-          ],
-          totalEstimateLkr: 5000,
-          status: 'pending',
-        },
-      },
-    ],
-  },
-  {
-    id: 'thread-4',
-    jobId: 'job-demo-4',
-    workerId: '7f14b210-3a2c-4c8d-9b21-109a3c4d8811',
-    workerName: 'Ruwan Perera',
-    workerRole: 'Master Electrician',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-    status: 'active',
-    etaText: 'On-site • Working now',
-    lastMessage: 'DB panel power isolated. Installing the 32A RCCB now.',
-    lastTime: '11:40 AM',
-    unread: 2,
-    messages: [
-      {
-        id: 'm-40',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Arrived at Dharmapala Mawatha! I checked the main distribution box and prepared the parts list.',
-        timeLabel: '11:25 AM',
-      },
-      {
-        id: 'm-41',
-        senderRole: 'worker',
-        type: 'approval_card',
-        timeLabel: '11:27 AM',
-        approval: {
-          id: 'appr-4',
-          dateTimeLabel: 'Today, 11:30 AM',
-          baseRateLkr: 4800,
-          estimatedHours: 2,
-          items: [
-            { name: '32A Hager RCCB Breaker', priceLkr: 1250 },
-            { name: 'Surge Arrestor Module', priceLkr: 600 },
-          ],
-          totalEstimateLkr: 6650,
-          status: 'approved',
-        },
-      },
-      {
-        id: 'm-42',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'DB panel power isolated. Installing the 32A RCCB and surge protector now — about 25 mins left.',
-        timeLabel: '11:40 AM',
-      },
-    ],
-  },
-  {
-    id: 'thread-2',
-    jobId: 'job-demo-2',
-    workerId: '592c2feb-b375-4be2-bfb4-1f2a79935328',
-    workerName: 'Dinesh Karunaratne',
-    workerRole: 'AC Technician',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
-    status: 'active',
-    lastMessage: 'I will bring the R32 pressure gauge tomorrow morning.',
-    lastTime: 'Yesterday',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-20',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Booking confirmed! I will bring the R32 pressure gauge and coil cleaner tomorrow morning.',
-        timeLabel: 'Yesterday',
-      },
-      {
-        id: 'm-21',
-        senderRole: 'customer',
-        type: 'text',
-        text: 'Great, please buzz gate 42 when you reach.',
-        timeLabel: 'Yesterday',
-      },
-    ],
-  },
-  {
-    id: 'thread-5',
-    jobId: 'job-demo-5',
-    workerId: '8b31e024-5c11-4f9e-8d12-34a1c9b27702',
-    workerName: 'Kasun Fernando',
-    workerRole: 'Senior Carpenter',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1534030347209-467a5b0ad3e6?auto=format&fit=crop&w=400&q=80',
-    status: 'active',
-    lastMessage: 'Picked up two Häfele soft-close hinges for Friday.',
-    lastTime: '2d ago',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-50',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Picked up two Häfele soft-close hinges for Friday morning.',
-        timeLabel: '2d ago',
-      },
-    ],
-  },
-  {
-    id: 'thread-3',
-    jobId: 'job-demo-3',
-    workerId: '05b64ad6-623e-49ec-a952-b533bf63e854',
-    workerName: 'Nimal Jayawardena',
-    workerRole: 'Master Plumber',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
-    status: 'completed',
-    lastMessage: 'Thank you! Reach out anytime for future plumbing work.',
-    lastTime: 'Mon',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-30',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'All line pressure tests passed with zero drips. Thank you! Reach out anytime for future plumbing work.',
-        timeLabel: 'Mon',
-      },
-    ],
-  },
-  {
-    id: 'thread-6',
-    jobId: 'job-demo-6',
-    workerId: '2c88f910-12a4-4e33-9b81-5e6f7a8b9c03',
-    workerName: 'Chamara Bandara',
-    workerRole: 'Exterior Painter',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=400&q=80',
-    status: 'completed',
-    lastMessage: 'Second waterproofing coat dried cleanly. Invoice settled!',
-    lastTime: 'Last Fri',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-60',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Second waterproofing coat dried cleanly and the balcony railings are wiped down. Invoice settled!',
-        timeLabel: 'Last Fri',
-      },
-    ],
-  },
-  {
-    id: 'thread-7',
-    jobId: 'job-demo-7',
-    workerId: '592c2feb-b375-4be2-bfb4-1f2a79935328',
-    workerName: 'Dinesh Karunaratne',
-    workerRole: 'AC Technician',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
-    status: 'completed',
-    lastMessage: 'Thank you for the 5-star review and tip!',
-    lastTime: 'Nov 24',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-70',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Thank you for the 5-star review and tip! Next coil service is due in 6 months.',
-        timeLabel: 'Nov 24',
-      },
-    ],
-  },
-  {
-    id: 'thread-8',
-    jobId: 'job-demo-8',
-    workerId: '7f14b210-3a2c-4c8d-9b21-109a3c4d8811',
-    workerName: 'Ruwan Perera',
-    workerRole: 'Master Electrician',
-    workerAvatar:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-    status: 'completed',
-    lastMessage: 'Doorbell chime & porch floodlight tested and live.',
-    lastTime: 'Nov 18',
-    unread: 0,
-    messages: [
-      {
-        id: 'm-80',
-        senderRole: 'worker',
-        type: 'text',
-        text: 'Doorbell chime & porch floodlight tested and live. Appreciate the review!',
-        timeLabel: 'Nov 18',
-      },
-    ],
-  },
-];
+const DEMO_THREAD_IDS = new Set([
+  'thread-1', 'thread-2', 'thread-3', 'thread-4',
+  'thread-5', 'thread-6', 'thread-7', 'thread-8',
+]);
 
 interface CreateBookingInput {
   worker: Worker;
@@ -736,11 +496,6 @@ interface AppStateContextValue {
   updateCard: (id: string, patch: Partial<Omit<SavedCard, 'id'>>) => Promise<void>;
   removeCard: (id: string) => Promise<void>;
 
-  notifications: AppNotification[];
-  unreadNotificationCount: number;
-  markAllNotificationsRead: () => void;
-  markNotificationRead: (id: string) => void;
-  dismissNotification: (id: string) => void;
 
   recentWorkers: Worker[];
   addRecentContact: (workerId: string) => Promise<void>;
@@ -795,6 +550,12 @@ function nowTimeLabel(): string {
 }
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
+  const { profile, sessionId } = useAuth();
+  const profileId = profile?.id ?? 'guest';
+  return <ScopedAppStateProvider key={`${sessionId ?? 'guest'}:${profileId}`} profileId={profileId}>{children}</ScopedAppStateProvider>;
+}
+
+function ScopedAppStateProvider({ children, profileId }: { children: React.ReactNode; profileId: string }) {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [marketplaceLoading, setMarketplaceLoading] = useState(true);
@@ -803,10 +564,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(DEFAULT_ADDRESSES);
   const [activeAddressId, setActiveAddressId] = useState<string>(DEFAULT_ADDRESSES[0].id);
   const [savedCards, setSavedCards] = useState<SavedCard[]>(DEFAULT_CARDS);
-  const [notifications, setNotifications] = useState<AppNotification[]>(SAMPLE_NOTIFICATIONS);
   const [recentContactIds, setRecentContactIds] = useState<string[]>([]);
   const [jobs, setJobs] = useState<CustomerJobItem[]>(INITIAL_JOBS);
-  const [threads, setThreads] = useState<ChatThreadItem[]>(INITIAL_THREADS);
+  const [threads, setThreads] = useState<ChatThreadItem[]>([]);
 
   const refreshMarketplace = useCallback(async () => {
     setMarketplaceError(null);
@@ -818,8 +578,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           .eq('is_active', true)
           .order('sort_order', { ascending: true }),
         supabase
-          .from('workers')
-          .select('*, category:service_categories(*)')
+          .from('worker_directory')
+          .select('*')
           .eq('is_available', true)
           .order('rating', { ascending: false }),
       ]);
@@ -849,12 +609,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     void refreshMarketplace();
 
     void Promise.all([
-      getSavedAddresses(),
-      getActiveAddressId(),
-      getSavedCards(),
-      getRecentContactIds(),
-      AsyncStorage.getItem(JOBS_STORAGE_KEY),
-      AsyncStorage.getItem(THREADS_STORAGE_KEY),
+      getSavedAddresses(profileId),
+      getActiveAddressId(profileId),
+      getSavedCards(profileId),
+      getRecentContactIds(profileId),
+      AsyncStorage.getItem(accountStorageKey(profileId, JOBS_STORAGE_KEY)),
+      AsyncStorage.getItem(accountStorageKey(profileId, THREADS_STORAGE_KEY)),
     ])
       .then(([addrs, activeId, cards, recentIds, rawJobs, rawThreads]) => {
         setSavedAddresses(addrs.length > 0 ? addrs : DEFAULT_ADDRESSES);
@@ -872,7 +632,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (rawThreads) {
           try {
             const parsed = JSON.parse(rawThreads) as ChatThreadItem[];
-            if (Array.isArray(parsed) && parsed.length > 0) setThreads(parsed);
+            if (Array.isArray(parsed)) setThreads(parsed.filter((thread) => !DEMO_THREAD_IDS.has(thread.id)));
           } catch {
             // keep default
           }
@@ -881,21 +641,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         // Keep in-memory defaults if local storage is unavailable
       });
-  }, [refreshMarketplace]);
+  }, [profileId, refreshMarketplace]);
 
   const persistJobs = useCallback((next: CustomerJobItem[]) => {
     setJobs(next);
-    void AsyncStorage.setItem(JOBS_STORAGE_KEY, JSON.stringify(next)).catch(() => {
+    void AsyncStorage.setItem(accountStorageKey(profileId, JOBS_STORAGE_KEY), JSON.stringify(next)).catch(() => {
       // Non-fatal persistence error
     });
-  }, []);
+  }, [profileId]);
 
   const persistThreads = useCallback((next: ChatThreadItem[]) => {
     setThreads(next);
-    void AsyncStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(next)).catch(() => {
+    void AsyncStorage.setItem(accountStorageKey(profileId, THREADS_STORAGE_KEY), JSON.stringify(next)).catch(() => {
       // Non-fatal persistence error
     });
-  }, []);
+  }, [profileId]);
 
   const activeAddress = useMemo(
     () => savedAddresses.find((a) => a.id === activeAddressId) ?? savedAddresses[0] ?? DEFAULT_ADDRESSES[0],
@@ -903,9 +663,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const selectAddress = useCallback(async (id: string) => {
-    await saveActiveAddressId(id);
+    await saveActiveAddressId(profileId, id);
     setActiveAddressId(id);
-  }, []);
+  }, [profileId]);
 
   const addAddress = useCallback(
     async (addr: Omit<SavedAddress, 'id'>) => {
@@ -914,12 +674,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         id: `addr-${Date.now()}`,
       };
       const next = [created, ...savedAddresses];
-      await Promise.all([saveSavedAddresses(next), saveActiveAddressId(created.id)]);
+      await Promise.all([saveSavedAddresses(profileId, next), saveActiveAddressId(profileId, created.id)]);
       setSavedAddresses(next);
       setActiveAddressId(created.id);
       return created;
     },
-    [savedAddresses]
+    [profileId, savedAddresses]
   );
 
   const removeAddress = useCallback(
@@ -928,14 +688,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         throw new Error('At least one saved address is required.');
       }
       const next = savedAddresses.filter((a) => a.id !== id);
-      await saveSavedAddresses(next);
+      await saveSavedAddresses(profileId, next);
       setSavedAddresses(next);
       if (activeAddressId === id && next[0]) {
-        await saveActiveAddressId(next[0].id);
+        await saveActiveAddressId(profileId, next[0].id);
         setActiveAddressId(next[0].id);
       }
     },
-    [activeAddressId, savedAddresses]
+    [activeAddressId, profileId, savedAddresses]
   );
 
   const addCard = useCallback(
@@ -956,10 +716,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         makeDefault || savedCards.length === 0
           ? [created, ...normalizedExisting]
           : [...normalizedExisting, created];
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
 
   const updateCard = useCallback(
@@ -968,40 +728,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (c.id === id) return { ...c, ...patch };
         return patch.isDefault ? { ...c, isDefault: false } : c;
       });
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
 
   const removeCard = useCallback(
     async (id: string) => {
       const next = savedCards.filter((c) => c.id !== id);
-      await saveSavedCards(next);
+      await saveSavedCards(profileId, next);
       setSavedCards(next);
     },
-    [savedCards]
+    [profileId, savedCards]
   );
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
-
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
-  }, []);
-
-  const dismissNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-  }, []);
 
   const addRecentContact = useCallback(
     async (workerId: string) => {
       const next = [workerId, ...recentContactIds.filter((id) => id !== workerId)].slice(0, 8);
       setRecentContactIds(next);
-      await saveRecentContactIds(next);
+      await saveRecentContactIds(profileId, next);
     },
-    [recentContactIds]
+    [profileId, recentContactIds]
   );
 
   const recentWorkers = useMemo(() => {
@@ -1525,11 +1273,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [jobs, persistJobs]
   );
 
-  const unreadNotificationCount = useMemo(
-    () => notifications.filter((n) => n.unread).length,
-    [notifications]
-  );
-
   const unreadChatCount = useMemo(
     () => threads.reduce((acc, t) => acc + t.unread, 0),
     [threads]
@@ -1551,11 +1294,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       addCard,
       updateCard,
       removeCard,
-      notifications,
-      unreadNotificationCount,
-      markAllNotificationsRead,
-      markNotificationRead,
-      dismissNotification,
       recentWorkers,
       addRecentContact,
       jobs,
@@ -1593,14 +1331,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       deleteGig,
       cancelBooking,
       jobs,
-      markAllNotificationsRead,
-      markNotificationRead,
-      dismissNotification,
       markThreadRead,
       acceptGigOffer,
       marketplaceError,
       marketplaceLoading,
-      notifications,
       openOrCreateThreadForWorker,
       recentWorkers,
       refreshMarketplace,
@@ -1615,7 +1349,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       submitReview,
       threads,
       unreadChatCount,
-      unreadNotificationCount,
       workers,
     ]
   );

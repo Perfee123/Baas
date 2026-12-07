@@ -38,6 +38,8 @@ import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { accountStorageKey } from '@/lib/customerPrefs';
 import { hapticLight, hapticSelect } from '@/utils/haptics';
 import { formatLkr } from '@/utils/validation';
 
@@ -71,6 +73,8 @@ export default function BrowseScreen() {
     ts?: string;
   }>();
   const { language, t } = useLanguage();
+  const { profile } = useAuth();
+  const recentSearchesKey = accountStorageKey(profile?.id ?? 'guest', RECENT_SEARCHES_KEY);
   const {
     categories,
     workers,
@@ -100,7 +104,7 @@ export default function BrowseScreen() {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(RECENT_SEARCHES_KEY).then((raw) => {
+    void AsyncStorage.getItem(recentSearchesKey).then((raw) => {
       if (!active) return;
       if (raw !== null) {
         try {
@@ -117,12 +121,12 @@ export default function BrowseScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [recentSearchesKey]);
 
   useEffect(() => {
     if (!recentLoaded) return;
-    void AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches));
-  }, [recentLoaded, recentSearches]);
+    void AsyncStorage.setItem(recentSearchesKey, JSON.stringify(recentSearches));
+  }, [recentLoaded, recentSearches, recentSearchesKey]);
 
   useEffect(() => {
     if (!params.ts) return;

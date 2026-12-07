@@ -33,12 +33,23 @@ import { HomeMap } from '@/components/ui/HomeMap';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppStateContext';
+import { useAuth } from '@/context/AuthContext';
+import { DirectBookingDetails } from '@/components/marketplace/DirectBookingDetails';
 import { useLanguage } from '@/context/LanguageContext';
 import { hapticLight, hapticSuccess, hapticWarning } from '@/utils/haptics';
 import { shareJobInvoicePdf } from '@/utils/pdfGenerator';
 import { formatLkr } from '@/utils/validation';
 
 export default function BookingDetailScreen() {
+  const { requestId, payment } = useLocalSearchParams<{ requestId?: string; payment?: string }>();
+  const { profile } = useAuth();
+  if (requestId || profile?.role === 'worker') {
+    return <DirectBookingDetails id={requestId ?? ''} initialPayment={payment === 'deposit' || payment === 'balance' ? payment : undefined} />;
+  }
+  return <DemoBookingDetailScreen />;
+}
+
+function DemoBookingDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();

@@ -1,433 +1,173 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import {
-  Bell,
-  Briefcase,
-  CheckCheck,
-  ChevronRight,
-  MessageSquare,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react-native';
+import { Bell, ChevronRight, Circle, X } from 'lucide-react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { Button } from '@/components/ui/Button';
+import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
-import { useAppState } from '@/context/AppStateContext';
+import type { TranslationKey } from '@/constants/translations';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { hapticLight, hapticSelect } from '@/utils/haptics';
+import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 
-interface NotificationsSheetProps {
-  visible: boolean;
-  onClose: () => void;
+const titles = {
+  request_received: 'notificationNewRequest',
+  request_accepted: 'directWorkerAccepted',
+  request_rejected: 'directRejected',
+  request_cancelled: 'directCancelled',
+  quote_received: 'directQuoteSent',
+  quote_accepted: 'directQuoteAccepted',
+  quote_declined: 'directQuoteDeclined',
+  work_started: 'directInProgress',
+  work_finished: 'directAwaitingConfirmation',
+  work_confirmed: 'directAwaitingBalance',
+  payment_succeeded: 'directPaymentSucceeded',
+  payment_failed: 'directPaymentFailed',
+  deposit_received: 'directDepositPaid',
+  balance_received: 'directBalancePaid',
+  message_received: 'notificationNewMessage',
+  verification_approved: 'workerApproved',
+  verification_rejected: 'workerRejected',
+} satisfies Record<string, TranslationKey>;
+
+type Notice = {
+  id: string;
+  kind: keyof typeof titles;
+  job_id: string | null;
+  job_title: string | null;
+  created_at: string;
+  read_at: string | null;
+};
+
+export function useBookingNotifications() {
+  const { client } = useAuth();
+  const [limit, setLimit] = useState(20);
+  const read = useCallback(async () => {
+    const [list, unread] = await Promise.all([
+      client.from('booking_notifications').select('id,kind,job_id,job_title,created_at,read_at')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1),
+      client.from('booking_notifications').select('id', { head: true, count: 'exact' }).is('read_at', null),
+    ]);
+    if (list.error || unread.error) throw list.error ?? unread.error;
+    return { notices: list.data.slice(0, limit) as Notice[], unread: unread.count ?? 0, more: list.data.length > limit };
+  }, [client, limit]);
+  const feed = useFocusedBookingQuery(read);
+  return { ...feed, loadMore: () => setLimit((value) => value + 20) };
 }
 
-type NotifFilter = 'all' | 'job' | 'chat' | 'promo';
-
-const KIND_ACCENT = {
-  job: { bg: Colors.surfaceTint, border: Colors.accentBorder, color: Colors.primaryBright },
-  chat: { bg: Colors.secondarySoft, border: Colors.secondaryBorder, color: Colors.secondary },
-  promo: { bg: Colors.warningBg, border: Colors.warningBorder, color: Colors.amber },
-  system: { bg: Colors.surfaceMuted, border: Colors.border, color: Colors.textSecondary },
-} as const;
-
-export function NotificationsSheet({ visible, onClose }: NotificationsSheetProps) {
+export function BookingNotificationBell({ feed }: { feed: ReturnType<typeof useBookingNotifications> }) {
+  const { client, profile } = useAuth();
+  const { t, language } = useLanguage();
   const router = useRouter();
-  const { t } = useLanguage();
-  const {
-    notifications,
-    unreadNotificationCount,
-    markAllNotificationsRead,
-    markNotificationRead,
-    dismissNotification,
-  } = useAppState();
+  const [visible, setVisible] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const locked = useRef(false);
+  const unread = feed.data?.unread ?? 0;
 
-  const [filter, setFilter] = useState<NotifFilter>('all');
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return notifications;
-    return notifications.filter((n) => n.kind === filter);
-  }, [filter, notifications]);
-
-  const handleTapNotification = (id: string, kind: 'job' | 'chat' | 'promo' | 'system') => {
-    hapticLight();
-    markNotificationRead(id);
-    onClose();
-    if (kind === 'job') {
-      router.push('/(tabs)/bookings');
-    } else if (kind === 'chat') {
-      router.push('/(tabs)/chats');
-    } else if (kind === 'promo') {
-      router.push({ pathname: '/promo/[id]', params: { id: 'promo-1' } });
+  async function mark(item?: Notice) {
+    if (locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      if (!item?.read_at) {
+        const { error } = await client.rpc('mark_booking_notification', { notification: item?.id ?? null }).retry(false);
+        if (error) throw error;
+        void feed.refresh();
+      }
+      if (!item) return;
+      setVisible(false);
+      if (item.job_id && item.kind === 'message_received') {
+        router.push({ pathname: '/chat/[id]', params: { id: item.job_id, direct: '1' } });
+      } else if (item.job_id) {
+        router.push({ pathname: '/booking-detail', params: { requestId: item.job_id } });
+      } else if (profile?.role === 'worker') {
+        router.push('/(worker)/worker-profile');
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      locked.current = false;
+      setSaving(false);
     }
-  };
+  }
 
-  return (
-    <BottomSheetModal
-      visible={visible}
-      onClose={onClose}
-      maxHeight="82%"
-      backdropColor="rgba(11, 19, 36, 0.36)"
-      bottomInsetPadding={14}>
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('notificationsLabel') + (unread ? ' (' + unread + ')' : '')}
+      style={styles.bell} onPress={() => { setVisible(true); void feed.refresh(); }}>
+      <Bell size={18} color={Colors.textPrimary} />
+      {unread ? <Text style={styles.count}>{unread > 99 ? '99+' : unread}</Text> : null}
+    </Pressable>
+    <BottomSheetModal visible={visible} onClose={() => setVisible(false)} maxHeight="82%">
       <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Text style={styles.title}>{t('notificationsLabel')}</Text>
-          {unreadNotificationCount > 0 ? (
-            <View style={styles.unreadPill}>
-              <Text style={styles.unreadPillText}>{unreadNotificationCount}</Text>
-            </View>
-          ) : null}
-        </View>
-        <View style={styles.headerRight}>
-          {unreadNotificationCount > 0 ? (
-            <Pressable
-              onPress={() => {
-                hapticSelect();
-                markAllNotificationsRead();
-              }}
-              hitSlop={8}
-              style={styles.markReadBtn}>
-              <CheckCheck size={14} color={Colors.primaryBright} />
-              <Text style={styles.markReadText} numberOfLines={2}>
-                {t('markAllRead')}
-              </Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              onClose();
-            }}
-            style={styles.closeBtn}
-            hitSlop={8}>
-            <X size={18} color={Colors.textPrimary} strokeWidth={2} />
-          </Pressable>
-        </View>
+        <Text accessibilityRole="header" style={styles.heading}>{t('notificationsLabel')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('cancel')} hitSlop={10} onPress={() => setVisible(false)}>
+          <X size={20} color={Colors.textPrimary} />
+        </Pressable>
       </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterRow}
-        style={styles.filterScroll}>
-        {(
-          [
-            { key: 'all', label: t('presetAll') },
-            { key: 'job', label: t('tabJobs') },
-            { key: 'chat', label: t('tabChats') },
-            { key: 'promo', label: t('offersFilterLabel') },
-          ] as const
-        ).map((tab) => {
-          const active = filter === tab.key;
-          return (
-            <Pressable
-              key={tab.key}
-              onPress={() => {
-                hapticSelect();
-                setFilter(tab.key);
-              }}
-              style={[styles.filterChip, active && styles.filterChipActive]}>
-              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-        {filtered.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <View style={styles.emptyIcon}>
-              <Bell size={22} color={Colors.primaryBright} />
+      <ScrollView contentContainerStyle={styles.content}>
+        {unread > 0 ? <Button label={t('markAllRead')} variant="outline" loading={saving} onPress={() => void mark()} /> : null}
+        {feed.loading ? <Text style={styles.secondary}>{t('loadingText')}</Text> : null}
+        {feed.failed || failed ? <>
+          <StatusBanner message={t('notificationLoadFailed')} />
+          <Button label={t('retry')} variant="outline" loading={feed.refreshing} onPress={() => {
+            setFailed(false);
+            void feed.refresh(true);
+          }} />
+        </> : null}
+        {feed.data?.notices.length === 0 ? <Text style={styles.secondary}>{t('noNotificationsTitle')}</Text> : null}
+        {feed.data?.notices.map((item) => (
+          <Pressable key={item.id} accessibilityRole="button" disabled={saving}
+            onPress={() => void mark(item)} style={[styles.notice, !item.read_at && styles.unread]}>
+            <View style={styles.copy}>
+              <Text style={styles.title}>{t(titles[item.kind] ?? 'notificationsLabel')}</Text>
+              {item.job_title ? <Text numberOfLines={2} style={styles.secondary}>{item.job_title}</Text> : null}
+              <Text style={styles.secondary}>{new Date(item.created_at).toLocaleString(language + '-LK', {
+                dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo',
+              })}</Text>
+              {!item.read_at ? <Text style={styles.readLabel}>{t('markRead')}</Text> : null}
             </View>
-            <Text style={styles.emptyTitle}>{t('noNotificationsTitle')}</Text>
-            <Text style={styles.emptyBody}>{t('noNotificationsBody')}</Text>
-          </View>
-        ) : (
-          filtered.map((item) => {
-            const IconComp =
-              item.kind === 'chat'
-                ? MessageSquare
-                : item.kind === 'promo'
-                  ? Sparkles
-                  : item.kind === 'job'
-                    ? Briefcase
-                    : Bell;
-            const palette = KIND_ACCENT[item.kind] ?? KIND_ACCENT.system;
-
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => handleTapNotification(item.id, item.kind)}
-                style={({ pressed }) => [
-                  styles.card,
-                  item.unread && styles.cardUnread,
-                  pressed && { opacity: 0.86 },
-                ]}>
-                <View
-                  style={[
-                    styles.iconWrap,
-                    { backgroundColor: palette.bg, borderColor: palette.border },
-                  ]}>
-                  <IconComp size={18} color={palette.color} strokeWidth={2.1} />
-                </View>
-
-                <View style={styles.copy}>
-                  <View style={styles.topLine}>
-                    <View style={styles.titleDotWrap}>
-                      {item.unread ? <View style={styles.unreadDot} /> : null}
-                      <Text numberOfLines={1} style={styles.itemTitle}>
-                        {item.title}
-                      </Text>
-                    </View>
-                    <Text style={styles.time}>{item.time}</Text>
-                  </View>
-                  <Text style={styles.itemBody}>{item.body}</Text>
-                  <View style={styles.cardFooter}>
-                    <View style={styles.openHint}>
-                      <Text style={styles.openHintText}>{t('viewAction')}</Text>
-                      <ChevronRight size={13} color={Colors.primaryBright} />
-                    </View>
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        hapticLight();
-                        dismissNotification(item.id);
-                      }}
-                      hitSlop={10}
-                      style={styles.dismissBtn}
-                      accessibilityLabel="Dismiss notification">
-                      <Trash2 size={14} color={Colors.textMuted} />
-                    </Pressable>
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })
-        )}
+            <ChevronRight size={16} color={Colors.textSecondary} />
+          </Pressable>
+        ))}
+        {feed.data?.more ? <Button label={t('directLoadMore')} variant="outline" onPress={feed.loadMore} /> : null}
       </ScrollView>
     </BottomSheetModal>
-  );
+  </>;
+}
+
+export function RecentBookingActivity({ feed }: { feed: ReturnType<typeof useBookingNotifications> }) {
+  const { t } = useLanguage();
+  if (!feed.data) return null;
+  return <>
+    <Text accessibilityRole="header" style={styles.heading}>{t('workerRecentActivity')}</Text>
+    {feed.data.notices.length ? feed.data.notices.slice(0, 3).map((item) => (
+      <View key={item.id} style={styles.notice}>
+        <Circle size={9} color={Colors.primaryBright} fill={item.read_at ? 'none' : Colors.primaryBright} />
+        <View style={styles.copy}>
+          <Text style={styles.title}>{t(titles[item.kind] ?? 'notificationsLabel')}</Text>
+          {item.job_title ? <Text numberOfLines={1} style={styles.secondary}>{item.job_title}</Text> : null}
+        </View>
+      </View>
+    )) : <Text style={styles.secondary}>{t('noNotificationsTitle')}</Text>}
+  </>;
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    minWidth: 0,
-  },
-  title: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.h3,
-    color: Colors.textPrimary,
-    flexShrink: 1,
-  },
-  unreadPill: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 6,
-    backgroundColor: Colors.primaryBright,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unreadPillText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 11,
-    color: Colors.textInverse,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    flexShrink: 0,
-  },
-  markReadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    maxWidth: 160,
-    flexShrink: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceTint,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-  },
-  markReadText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 11.5,
-    color: Colors.primaryBright,
-    flexShrink: 1,
-    textAlign: 'center',
-  },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  filterScroll: {
-    flexGrow: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.surfaceMuted,
-  },
-  filterRow: {
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.sm + 2,
-    gap: Spacing.sm,
-  },
-  filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: Colors.primaryBright,
-    borderColor: Colors.primaryBright,
-  },
-  filterChipText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.textSecondary,
-  },
-  filterChipTextActive: {
-    color: Colors.textInverse,
-  },
-  list: {
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  emptyBox: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xxl,
-    gap: 6,
-  },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.surfaceTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  emptyTitle: {
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.body,
-    color: Colors.textPrimary,
-  },
-  emptyBody: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  card: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Radii.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-  },
-  cardUnread: {
-    backgroundColor: Colors.surfaceTint,
-    borderColor: Colors.accentBorder,
-  },
-  iconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  copy: {
-    flex: 1,
-    gap: 4,
-    minWidth: 0,
-  },
-  topLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  titleDotWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-  },
-  unreadDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Colors.primaryBright,
-    flexShrink: 0,
-  },
-  itemTitle: {
-    flex: 1,
-    fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.callout,
-    color: Colors.textPrimary,
-  },
-  time: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: 11,
-    color: Colors.textMuted,
-    flexShrink: 0,
-  },
-  itemBody: {
-    fontFamily: Typography.fonts.bodyRegular,
-    fontSize: Typography.sizes.caption,
-    color: Colors.textSecondary,
-    lineHeight: 19,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  openHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  openHintText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 11.5,
-    color: Colors.primaryBright,
-  },
-  dismissBtn: {
-    padding: 4,
-  },
+  bell: { position: 'relative', width: 40, height: 40, borderRadius: Radii.pill, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1 },
+  count: { position: 'absolute', top: -4, right: -5, borderRadius: Radii.pill, minWidth: 17, textAlign: 'center', paddingHorizontal: 3,
+    backgroundColor: Colors.primaryBright, color: Colors.textInverse, fontSize: 10, fontFamily: Typography.fonts.bodySemiBold },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: Spacing.xl },
+  heading: { fontFamily: Typography.fonts.headingBold, fontSize: Typography.sizes.h3, color: Colors.textPrimary },
+  content: { paddingHorizontal: Spacing.xl, paddingBottom: Spacing.lg, gap: Spacing.sm },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, padding: Spacing.md, borderRadius: Radii.input,
+    borderColor: Colors.border, borderWidth: 1, backgroundColor: Colors.background },
+  unread: { backgroundColor: Colors.surfaceTint, borderColor: Colors.accentBorder },
+  copy: { flex: 1, minWidth: 0, gap: Spacing.xs },
+  title: { color: Colors.textPrimary, fontFamily: Typography.fonts.bodySemiBold },
+  secondary: { color: Colors.textSecondary, fontFamily: Typography.fonts.bodyRegular, fontSize: Typography.sizes.caption },
+  readLabel: { color: Colors.primary, fontFamily: Typography.fonts.bodySemiBold, fontSize: Typography.sizes.micro },
 });

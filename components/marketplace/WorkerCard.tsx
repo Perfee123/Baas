@@ -11,7 +11,7 @@ import { BadgeCheck, Star } from 'lucide-react-native';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
-import type { Worker } from '@/types/database';
+import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight } from '@/utils/haptics';
 import { formatLkr } from '@/utils/validation';
 
