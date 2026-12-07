@@ -391,6 +391,15 @@ export default function WorkerDetailScreen() {
                 <Text style={styles.areaPillText}>{worker.location_area}</Text>
               </View>
             </View>
+            {worker.work_places && worker.work_places.length > 0 ? (
+              <View style={styles.workPlacesRow}>
+                {worker.work_places.map((place) => (
+                  <View key={place} style={styles.workPlaceTag}>
+                    <Text style={styles.workPlaceTagText}>{place}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <HomeMap
               address={`${worker.location_area} • ${t('coversUpTo10Km')}`}
               latitude={COLOMBO_REGION.latitude + (Number(worker.distance_km) % 3) * 0.008}
@@ -404,9 +413,30 @@ export default function WorkerDetailScreen() {
             <Text style={styles.sectionTitle}>{t('availableHours')}</Text>
             <View style={styles.scheduleCard}>
               {[
-                { day: t('monToFri'), hours: '06:00 AM – 10:00 PM' },
-                { day: t('saturdayLabel'), hours: '06:00 AM – 10:00 PM' },
-                { day: t('sundayLabel'), hours: '06:00 AM – 10:00 PM' },
+                {
+                  day: t('monToFri'),
+                  hours: worker.working_hours?.monFri
+                    ? worker.working_hours.monFri.enabled
+                      ? `${worker.working_hours.monFri.start} – ${worker.working_hours.monFri.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
+                {
+                  day: t('saturdayLabel'),
+                  hours: worker.working_hours?.saturday
+                    ? worker.working_hours.saturday.enabled
+                      ? `${worker.working_hours.saturday.start} – ${worker.working_hours.saturday.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
+                {
+                  day: t('sundayLabel'),
+                  hours: worker.working_hours?.sunday
+                    ? worker.working_hours.sunday.enabled
+                      ? `${worker.working_hours.sunday.start} – ${worker.working_hours.sunday.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
               ].map((row, idx) => (
                 <View
                   key={row.day}
@@ -764,6 +794,24 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11.5,
     color: Colors.primary,
+  },
+  workPlacesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  workPlaceTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  workPlaceTagText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 11.5,
+    color: Colors.textSecondary,
   },
   scheduleCard: {
     borderRadius: 16,

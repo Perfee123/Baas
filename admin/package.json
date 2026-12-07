@@ -1,0 +1,16 @@
+{
+  "name": "baas-admin",
+  "version": "1.0.0",
+  "description": "Baas (බාස්) Operations & Worker Verification Admin Panel",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}

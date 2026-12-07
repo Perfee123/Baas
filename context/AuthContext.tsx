@@ -1,12 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { toByteArray } from 'base64-js';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useAuth as useClerkAuth, useClerk, useUser } from '@clerk/expo';
 import { isLikelyNetworkError, useNetworkStatus } from '@/components/ui/NetworkStatus';
 import { useLanguage } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/constants/translations';
 import { backendErrorCode, isMissingBackendFeature, isSessionTokenUnavailable } from '@/lib/backendErrors';
 import { createClerkSupabaseClient } from '@/lib/supabase';
-import type { Profile } from '@/types/database';
+import { saveWorkerExtendedDetails } from '@/lib/workerPrefs';
+import type { Profile, WorkerWorkingHours } from '@/types/database';
 import { authDiagnostic } from '@/utils/authDiagnostics';
 
 export type BaasRole = 'customer' | 'worker';
@@ -38,6 +41,16 @@ type WorkerRegistration = Omit<SaveOnboardingProfileInput, 'homeAddress'> & {
   hourlyRate: number;
   bio: string;
   categoryIds: string[];
+  nicNumber?: string;
+  nicFrontUri?: string | null;
+  nicBackUri?: string | null;
+  homeAddress?: string;
+  district?: string;
+  workPlaces?: string[];
+  workingHours?: WorkerWorkingHours;
+  yearsExperience?: string;
+  pastWorkPhotos?: string[];
+  extraRoleSlugs?: string[];
 };
 
 type ClerkUser = NonNullable<ReturnType<typeof useUser>['user']>;
@@ -57,6 +70,49 @@ async function uploadProfileAvatar(sessionUser: ClerkUser, avatarUri: string) {
   } catch (error) {
     authDiagnostic('clerk.user_reload', true, { error, source: 'clerk' });
     throw error;
+  }
+}
+
+async function uploadWorkerMediaPhoto(
+  client: ReturnType<typeof createClerkSupabaseClient>,
+  profileId: string,
+  uri: string | null | undefined,
+  folderName: string
+): Promise<string | null> {
+  if (!uri) return null;
+  if (/^https?:\/\//i.test(uri) || uri.startsWith('data:image/') || uri.startsWith(`${profileId}/`)) {
+    return uri;
+  }
+  try {
+    const context = ImageManipulator.manipulate(uri);
+    try {
+      context.resize({ width: 1200 });
+      const image = await context.renderAsync();
+      try {
+        const jpeg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.72, base64: true });
+        if (Platform.OS === 'web') URL.revokeObjectURL(jpeg.uri);
+        if (!jpeg.base64) return null;
+        const path = `${profileId}/${folderName}-${Date.now()}.jpg`;
+        const bytes = toByteArray(jpeg.base64);
+        const { error } = await client.storage.from('worker-media').upload(path, bytes.buffer as ArrayBuffer, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+          upsert: true,
+        });
+        if (!error) return path;
+        // Fallback to compact data URI if storage bucket isn't deployed yet
+        if (jpeg.base64.length < 350000) {
+          return `data:image/jpeg;base64,${jpeg.base64}`;
+        }
+        return null;
+      } finally {
+        image.release();
+      }
+    } finally {
+      context.release();
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -330,6 +386,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(t('authSaveProfileError'));
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    if (input.nicNumber && input.homeAddress) {
+      const extendedDetails = {
+        nicNumber: input.nicNumber,
+        nicFrontUri: input.nicFrontUri ?? null,
+        nicBackUri: input.nicBackUri ?? null,
+        homeAddress: input.homeAddress,
+        district: input.district,
+        workPlaces: input.workPlaces ?? [input.workArea],
+        workingHours: input.workingHours ?? {
+          monFri: { enabled: true, start: '08:00 AM', end: '06:00 PM' },
+          saturday: { enabled: true, start: '08:00 AM', end: '05:00 PM' },
+          sunday: { enabled: false, start: '09:00 AM', end: '02:00 PM' },
+        },
+        yearsExperience: input.yearsExperience ?? '',
+        pastWorkPhotos: input.pastWorkPhotos ?? [],
+        extraRoleSlugs: input.extraRoleSlugs ?? [],
+      };
+      await saveWorkerExtendedDetails(profile.id, extendedDetails);
+      const [uploadedFront, uploadedBack, ...uploadedPortfolio] = await Promise.all([
+        uploadWorkerMediaPhoto(client, profile.id, extendedDetails.nicFrontUri, 'nic-front'),
+        uploadWorkerMediaPhoto(client, profile.id, extendedDetails.nicBackUri, 'nic-back'),
+        ...extendedDetails.pastWorkPhotos.map((uri, idx) =>
+          uploadWorkerMediaPhoto(client, profile.id, uri, `portfolio-${idx}`)
+        ),
+      ]);
+      const portfolioPayload = uploadedPortfolio.filter((u): u is string => Boolean(u));
+
+      const { error: extError } = await client.rpc('save_worker_extended_profile', {
+        nic: extendedDetails.nicNumber,
+        private_address: extendedDetails.homeAddress,
+        places: extendedDetails.workPlaces,
+        hours: extendedDetails.workingHours,
+        experience: extendedDetails.yearsExperience,
+        portfolio: portfolioPayload,
+        nic_front: uploadedFront,
+        nic_back: uploadedBack,
+      }).retry(false);
+      if (extError && !isMissingBackendFeature(extError)) {
+        throw new Error(t('authSaveProfileError'));
+      }
+      if (extError && isMissingBackendFeature(extError)) {
+        // Fallback to 6-arg signature if 20261204192000 hasn't been applied yet
+        await client.rpc('save_worker_extended_profile', {
+          nic: extendedDetails.nicNumber,
+          private_address: extendedDetails.homeAddress,
+          places: extendedDetails.workPlaces,
+          hours: extendedDetails.workingHours,
+          experience: extendedDetails.yearsExperience,
+          portfolio: portfolioPayload,
+        }).retry(false);
+      }
+    }
     setLoadedProfile({ session: activeSession, attempt, record });
   }, [activeSession, attempt, client, profile, sessionUser, t]);
 
