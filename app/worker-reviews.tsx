@@ -35,53 +35,7 @@ interface DisplayReview {
 
 type RatingFilter = 'all' | '5' | '4' | 'low';
 
-const FALLBACK_REVIEWS: DisplayReview[] = [
-  {
-    id: 'rev-1',
-    author: 'Amaya Perera',
-    rating: 5,
-    comment:
-      'Fixed the issue quickly and professionally. Very transparent LKR pricing and explained every step clearly. Highly recommended!',
-    dateLabel: '2 days ago',
-    serviceTag: 'Same-day visit',
-  },
-  {
-    id: 'rev-2',
-    author: 'Kavinda Silva',
-    rating: 5,
-    comment:
-      'Arrived right on time, brought all required tools, and left the work area spotless.',
-    dateLabel: 'Last week',
-    serviceTag: 'Standard service',
-  },
-  {
-    id: 'rev-3',
-    author: 'Nimali Fernando',
-    rating: 5,
-    comment:
-      'Very knowledgeable and polite. Tested everything thoroughly before wrapping up.',
-    dateLabel: '2 weeks ago',
-    serviceTag: 'Inspection & repair',
-  },
-  {
-    id: 'rev-4',
-    author: 'Roshan De Silva',
-    rating: 4,
-    comment:
-      'Solid workmanship and clear communication throughout the visit. Fair hourly billing.',
-    dateLabel: '3 weeks ago',
-    serviceTag: 'Scheduled job',
-  },
-  {
-    id: 'rev-5',
-    author: 'Tharindu Jayasinghe',
-    rating: 5,
-    comment:
-      'Polite, punctual, and solved a tricky fault that two others missed. Will book again.',
-    dateLabel: '1 month ago',
-    serviceTag: 'Diagnostics',
-  },
-];
+const EMPTY_REVIEWS: DisplayReview[] = [];
 
 export default function WorkerReviewsScreen() {
   const router = useRouter();
@@ -91,7 +45,7 @@ export default function WorkerReviewsScreen() {
   const { worker, isResolving } = useResolvedWorker(workerId);
 
   const [loadingReviews, setLoadingReviews] = useState(false);
-  const [reviews, setReviews] = useState<DisplayReview[]>(FALLBACK_REVIEWS);
+  const [reviews, setReviews] = useState<DisplayReview[]>(EMPTY_REVIEWS);
   const [filter, setFilter] = useState<RatingFilter>('all');
 
   useEffect(() => {
@@ -112,21 +66,20 @@ export default function WorkerReviewsScreen() {
           setReviews(
             data.map((r, i) => ({
               id: r.id,
-              author: `Verified Customer #${i + 1}`,
+              author: `${t('directCustomer')} #${i + 1}`,
               rating: r.rating,
-              comment: r.comment || 'Great service and timely completion.',
-              dateLabel: new Date(r.created_at).toLocaleDateString('en-LK', {
+              comment: r.comment || t('ratedCompletedFallback'),
+              dateLabel: new Date(r.created_at).toLocaleDateString(`${language}-LK`, {
                 month: 'short',
                 day: 'numeric',
               }),
-              serviceTag: 'Verified booking',
             }))
           );
         } else {
-          setReviews(FALLBACK_REVIEWS);
+          setReviews(EMPTY_REVIEWS);
         }
       } catch {
-        if (active) setReviews(FALLBACK_REVIEWS);
+        if (active) setReviews(EMPTY_REVIEWS);
       } finally {
         if (active) setLoadingReviews(false);
       }
@@ -135,7 +88,7 @@ export default function WorkerReviewsScreen() {
     return () => {
       active = false;
     };
-  }, [worker]);
+  }, [language, t, worker]);
 
   const breakdown = useMemo(() => {
     const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
@@ -296,6 +249,11 @@ export default function WorkerReviewsScreen() {
         {/* Reviews List */}
         {loadingReviews ? (
           <ProfileSkeleton />
+        ) : reviews.length === 0 ? (
+          <View style={styles.emptyFilterCard}>
+            <Text style={styles.emptyFilterTitle}>{t('reviewsEmptyTitle')}</Text>
+            <Text style={styles.emptyFilterBody}>{t('reviewsEmptySub')}</Text>
+          </View>
         ) : filteredReviews.length === 0 ? (
           <View style={styles.emptyFilterCard}>
             <Text style={styles.emptyFilterTitle}>{t('noReviewsInRating')}</Text>

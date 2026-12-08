@@ -14,6 +14,21 @@ export type DirectBookingStatus =
   | 'rejected'
   | 'disputed';
 
+export interface WorkerPortfolioItem {
+  url: string;
+  title?: string | null;
+  description: string;
+}
+
+export interface DirectBookingParticipant {
+  job_id: string;
+  customer_name: string | null;
+  customer_avatar_url: string | null;
+  worker_name: string | null;
+  worker_avatar_url: string | null;
+  worker_category_name: string | null;
+}
+
 export interface DirectBookingSummary {
   id: string;
   title: string;
@@ -74,15 +89,45 @@ export type DirectBookingAction =
   | 'confirm_work'
   | 'send_message';
 
+export type ContactPreference = 'in_app' | 'phone' | 'whatsapp';
+
 export interface DirectBookingSnapshot {
   job: DirectBookingSummary & {
     customer_id: string;
     worker_id: string | null;
     rejection_reason: string | null;
     shared_issue_photos: string[];
+    contact_preference?: ContactPreference | null;
+    arrived_at?: string | null;
   };
   address: string | null;
+  customer_profile?: {
+    full_name: string | null;
+    avatar_url: string | null;
+    area: string | null;
+    contact_preference?: ContactPreference | null;
+    phone?: string | null;
+    member_since?: string | null;
+    completed_bookings?: number;
+  } | null;
+  worker_profile?: {
+    id: string;
+    full_name: string | null;
+    avatar_url: string | null;
+    location_area: string | null;
+    category_name: string | null;
+    rating: number | null;
+    hourly_rate_lkr: number | null;
+    is_verified: boolean;
+    completed_jobs: number | null;
+  } | null;
   payment?: DirectBookingPayment;
+  review?: {
+    id: string;
+    rating: number;
+    comment: string | null;
+    created_at: string;
+  } | null;
   quotations: BookingQuotation[];
   events: {
     id: string;
@@ -170,6 +215,7 @@ export interface Worker {
   is_available: boolean;
   bio: string;
   portfolio_urls: string[];
+  portfolio_items?: WorkerPortfolioItem[] | null;
   created_at: string;
   updated_at: string;
   category?: ServiceCategory;

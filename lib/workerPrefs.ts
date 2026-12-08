@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { accountStorageKey } from '@/lib/customerPrefs';
-import type { WorkerWorkingHours } from '@/types/database';
+import type { WorkerPortfolioItem, WorkerWorkingHours } from '@/types/database';
 
 export interface WorkerExtendedDetails {
   nicNumber: string;
@@ -12,6 +12,7 @@ export interface WorkerExtendedDetails {
   workingHours: WorkerWorkingHours;
   yearsExperience: string;
   pastWorkPhotos: string[];
+  portfolioItems?: WorkerPortfolioItem[];
   extraRoleSlugs?: string[];
 }
 

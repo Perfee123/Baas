@@ -34,7 +34,7 @@ export const DEFAULT_ADDRESSES: SavedAddress[] = [
   {
     id: 'addr-1',
     label: 'Home',
-    line: '42 Dharmapala Mawatha, Colombo 07',
+    line: '123 Sample Street, Colombo 05',
     latitude: 6.9125,
     longitude: 79.8636,
   },

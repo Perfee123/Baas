@@ -7,9 +7,10 @@ import { isLikelyNetworkError, useNetworkStatus } from '@/components/ui/NetworkS
 import { useLanguage } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/constants/translations';
 import { backendErrorCode, isMissingBackendFeature, isSessionTokenUnavailable } from '@/lib/backendErrors';
+import { uploadWorkerPortfolioPhoto } from '@/lib/portfolioStorage';
 import { createClerkSupabaseClient } from '@/lib/supabase';
 import { saveWorkerExtendedDetails } from '@/lib/workerPrefs';
-import type { Profile, WorkerWorkingHours } from '@/types/database';
+import type { Profile, WorkerPortfolioItem, WorkerWorkingHours } from '@/types/database';
 import { authDiagnostic } from '@/utils/authDiagnostics';
 
 export type BaasRole = 'customer' | 'worker';
@@ -50,6 +51,7 @@ type WorkerRegistration = Omit<SaveOnboardingProfileInput, 'homeAddress'> & {
   workingHours?: WorkerWorkingHours;
   yearsExperience?: string;
   pastWorkPhotos?: string[];
+  portfolioItems?: WorkerPortfolioItem[];
   extraRoleSlugs?: string[];
 };
 
@@ -73,7 +75,39 @@ async function uploadProfileAvatar(sessionUser: ClerkUser, avatarUri: string) {
   }
 }
 
-async function uploadWorkerMediaPhoto(
+async function uploadWorkerNicSide(
+  client: ReturnType<typeof createClerkSupabaseClient>,
+  profileId: string,
+  uri: string,
+  side: 'front' | 'back'
+): Promise<void> {
+  const context = ImageManipulator.manipulate(uri);
+  try {
+    context.resize({ width: 1600 });
+    const image = await context.renderAsync();
+    try {
+      const jpeg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.78, base64: true });
+      if (Platform.OS === 'web') URL.revokeObjectURL(jpeg.uri);
+      if (!jpeg.base64) throw new Error('NIC image encoding failed');
+      const bytes = toByteArray(jpeg.base64);
+      if (bytes.byteLength > 5 * 1024 * 1024) throw new Error('NIC image exceeds 5MB limit');
+      const { error } = await client.storage
+        .from('worker-nic')
+        .upload(`${profileId}/${side}.jpg`, bytes.buffer as ArrayBuffer, {
+          contentType: 'image/jpeg',
+          cacheControl: '0',
+          upsert: false,
+        });
+      if (error) throw error;
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
+}
+
+async function uploadWorkerMediaPhotoRaw(
   client: ReturnType<typeof createClerkSupabaseClient>,
   profileId: string,
   uri: string | null | undefined,
@@ -100,7 +134,6 @@ async function uploadWorkerMediaPhoto(
           upsert: true,
         });
         if (!error) return path;
-        // Fallback to compact data URI if storage bucket isn't deployed yet
         if (jpeg.base64.length < 350000) {
           return `data:image/jpeg;base64,${jpeg.base64}`;
         }
@@ -201,7 +234,7 @@ function profileForScreen(record: Profile, user: ClerkUser): AppProfile {
   const fullName = record.full_name ?? (typeof metadata.fullName === 'string' ? metadata.fullName : user.fullName);
   return {
     id: record.id,
-    email: user.primaryEmailAddress?.emailAddress ?? record.email,
+    email: user.primaryEmailAddress?.emailAddress ?? user.emailAddresses?.[0]?.emailAddress ?? record.email,
     fullName,
     full_name: fullName,
     phone: record.phone ?? (typeof metadata.phone === 'string' ? metadata.phone : user.primaryPhoneNumber?.phoneNumber ?? null),
@@ -296,6 +329,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [activeSession, attempt, canRetryProfile]);
   const isLoaded = isAuthLoaded && (!isSignedIn || isUserLoaded);
   const hasMissingClerkUser = isSignedIn && isAuthLoaded && isUserLoaded && (!sessionUser || !activeSession);
+  const clerkEmail =
+    sessionUser?.primaryEmailAddress?.emailAddress ??
+    sessionUser?.emailAddresses?.[0]?.emailAddress ??
+    null;
+  const syncedEmailRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeSession || !currentProfile?.record || !clerkEmail) return;
+    const normalized = clerkEmail.trim().toLowerCase();
+    const recordEmail = (currentProfile.record.email ?? '').trim().toLowerCase();
+    const syncKey = `${currentProfile.record.id}:${normalized}`;
+    if (!normalized || recordEmail === normalized || syncedEmailRef.current === syncKey) return;
+    syncedEmailRef.current = syncKey;
+    void client.rpc('sync_my_profile_email', { profile_email: normalized }).retry(false).then(({ error }) => {
+      if (error) {
+        if (!isMissingBackendFeature(error)) {
+          syncedEmailRef.current = null;
+        }
+        return;
+      }
+      setLoadedProfile((prev) =>
+        prev && prev.session === activeSession && prev.record
+          ? { ...prev, record: { ...prev.record, email: normalized } }
+          : prev
+      );
+    });
+  }, [activeSession, clerkEmail, client, currentProfile?.record]);
   useEffect(() => {
     if (!isLoaded) return;
     authDiagnostic('clerk.user_hydration', Boolean(activeSession), {
@@ -340,6 +399,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await uploadProfileAvatar(sessionUser, avatarUri);
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    if (clerkEmail) {
+      await client.rpc('sync_my_profile_email', { profile_email: clerkEmail.trim().toLowerCase() }).retry(false).then(() => undefined, () => undefined);
+    }
 
     const { data, error } = await client.rpc('save_customer_profile', {
       profile_name: fullName.trim(),
@@ -353,7 +415,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
     setLoadedProfile({ session: activeSession, attempt, record });
-  }, [activeSession, attempt, client, profile, sessionUser, t]);
+  }, [activeSession, attempt, clerkEmail, client, profile, sessionUser, t]);
 
   const signOut = useCallback(async () => {
     try {
@@ -374,6 +436,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await uploadProfileAvatar(sessionUser, input.avatarUri);
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    if (!profile.onboardingCompleted && (input.nicFrontUri || input.nicBackUri)) {
+      const { data: nicStatus, error: nicStatusError } = await client.rpc('get_my_worker_nic_status').retry(false);
+      if (nicStatusError && !isMissingBackendFeature(nicStatusError)) {
+        throw new Error(t('authSaveProfileError'));
+      }
+      if (!nicStatusError && nicStatus && typeof nicStatus.front === 'boolean' && typeof nicStatus.back === 'boolean') {
+        const sides: { side: 'front' | 'back'; uri?: string | null; uploaded: boolean }[] = [
+          { side: 'front', uri: input.nicFrontUri, uploaded: nicStatus.front },
+          { side: 'back', uri: input.nicBackUri, uploaded: nicStatus.back },
+        ];
+        for (const item of sides) {
+          if (item.uploaded || !item.uri) continue;
+          try {
+            await uploadWorkerNicSide(client, profile.id, item.uri, item.side);
+          } catch {
+            throw new Error(t('workerNicUploadFailed'));
+          }
+        }
+      }
+    }
+    if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
+    if (clerkEmail) {
+      await client.rpc('sync_my_profile_email', { profile_email: clerkEmail.trim().toLowerCase() }).retry(false).then(() => undefined, () => undefined);
+    }
     const image = sessionUser.hasImage ? sessionUser.imageUrl : null;
     const { data, error } = await client.rpc('save_worker_registration', {
       profile_name: input.fullName, profile_phone: input.phone, work_area: input.workArea,
@@ -387,6 +473,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (currentSession.current !== activeSession) throw new Error(t('authSessionExpired'));
     if (input.nicNumber && input.homeAddress) {
+      const sourceItems: WorkerPortfolioItem[] =
+        input.portfolioItems && input.portfolioItems.length > 0
+          ? input.portfolioItems
+          : (input.pastWorkPhotos ?? []).map((url) => ({ url, title: '', description: '' }));
       const extendedDetails = {
         nicNumber: input.nicNumber,
         nicFrontUri: input.nicFrontUri ?? null,
@@ -400,18 +490,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           sunday: { enabled: false, start: '09:00 AM', end: '02:00 PM' },
         },
         yearsExperience: input.yearsExperience ?? '',
-        pastWorkPhotos: input.pastWorkPhotos ?? [],
+        pastWorkPhotos: sourceItems.map((item) => item.url),
+        portfolioItems: sourceItems,
         extraRoleSlugs: input.extraRoleSlugs ?? [],
       };
-      await saveWorkerExtendedDetails(profile.id, extendedDetails);
       const [uploadedFront, uploadedBack, ...uploadedPortfolio] = await Promise.all([
-        uploadWorkerMediaPhoto(client, profile.id, extendedDetails.nicFrontUri, 'nic-front'),
-        uploadWorkerMediaPhoto(client, profile.id, extendedDetails.nicBackUri, 'nic-back'),
-        ...extendedDetails.pastWorkPhotos.map((uri, idx) =>
-          uploadWorkerMediaPhoto(client, profile.id, uri, `portfolio-${idx}`)
-        ),
+        uploadWorkerMediaPhotoRaw(client, profile.id, extendedDetails.nicFrontUri, 'nic-front'),
+        uploadWorkerMediaPhotoRaw(client, profile.id, extendedDetails.nicBackUri, 'nic-back'),
+        ...sourceItems.map(async (item, idx) => {
+          const uploadedUrl = await uploadWorkerPortfolioPhoto(client, profile.id, item.url, `portfolio-${idx}`);
+          return uploadedUrl
+            ? {
+                url: uploadedUrl,
+                title: (item.title ?? '').trim() || undefined,
+                description: item.description.trim(),
+              }
+            : null;
+        }),
       ]);
-      const portfolioPayload = uploadedPortfolio.filter((u): u is string => Boolean(u));
+      const uploadedItems = uploadedPortfolio.filter(
+        (u): u is { url: string; title: string | undefined; description: string } => Boolean(u)
+      );
+      const portfolioPayload = uploadedItems.map((item) => item.url);
+      await saveWorkerExtendedDetails(profile.id, {
+        ...extendedDetails,
+        pastWorkPhotos: portfolioPayload,
+        portfolioItems: uploadedItems,
+      });
 
       const { error: extError } = await client.rpc('save_worker_extended_profile', {
         nic: extendedDetails.nicNumber,
@@ -422,24 +527,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         portfolio: portfolioPayload,
         nic_front: uploadedFront,
         nic_back: uploadedBack,
+        portfolio_meta: uploadedItems,
       }).retry(false);
       if (extError && !isMissingBackendFeature(extError)) {
         throw new Error(t('authSaveProfileError'));
       }
       if (extError && isMissingBackendFeature(extError)) {
-        // Fallback to 6-arg signature if 20261204192000 hasn't been applied yet
-        await client.rpc('save_worker_extended_profile', {
+        const { error: fallback8Err } = await client.rpc('save_worker_extended_profile', {
           nic: extendedDetails.nicNumber,
           private_address: extendedDetails.homeAddress,
           places: extendedDetails.workPlaces,
           hours: extendedDetails.workingHours,
           experience: extendedDetails.yearsExperience,
           portfolio: portfolioPayload,
+          nic_front: uploadedFront,
+          nic_back: uploadedBack,
         }).retry(false);
+        if (fallback8Err && isMissingBackendFeature(fallback8Err)) {
+          await client.rpc('save_worker_extended_profile', {
+            nic: extendedDetails.nicNumber,
+            private_address: extendedDetails.homeAddress,
+            places: extendedDetails.workPlaces,
+            hours: extendedDetails.workingHours,
+            experience: extendedDetails.yearsExperience,
+            portfolio: portfolioPayload,
+          }).retry(false);
+        }
       }
     }
     setLoadedProfile({ session: activeSession, attempt, record });
-  }, [activeSession, attempt, client, profile, sessionUser, t]);
+  }, [activeSession, attempt, clerkEmail, client, profile, sessionUser, t]);
 
   return (
     <AuthContext.Provider value={{

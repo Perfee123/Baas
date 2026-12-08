@@ -12,20 +12,25 @@ import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import {
+  AlertCircle,
   BadgeCheck,
   ArrowLeftRight,
   Bell,
   Camera,
   Check,
   ChevronRight,
+  Clock,
   CreditCard,
   Edit3,
+  Eye,
   FileText,
   Globe,
   HelpCircle,
   History,
+  Images,
   LogOut,
   MapPin,
+  MessageSquareWarning,
   Plus,
   Settings,
   Shield,
@@ -68,6 +73,7 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
   const workerApproved = worker?.verification === 'approved';
   const canEditWorker = worker !== undefined;
   const [editingWorker, setEditingWorker] = useState<WorkerApplication | null>();
+  const [editingStep, setEditingStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [workerSaved, setWorkerSaved] = useState(false);
   const [switchingRole, setSwitchingRole] = useState(false);
 
@@ -98,9 +104,10 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
     router.push(workerMode ? '/change-password' : '/account-security');
   };
 
-  function openWorkerEditor() {
+  function openWorkerEditor(initialStep: 1 | 2 | 3 | 4 | 5 = 1) {
     if (!canEditWorker || switchingRole || signingOut) return;
     setWorkerSaved(false);
+    setEditingStep(initialStep);
     setEditingWorker(worker);
   }
 
@@ -221,7 +228,7 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
 
   if (workerMode && editingWorker !== undefined) {
     return (
-      <WorkerRegistrationForm application={editingWorker ?? undefined} bottomPadding={insets.bottom + 108}
+      <WorkerRegistrationForm application={editingWorker ?? undefined} initialStep={editingStep} bottomPadding={insets.bottom + 108}
         onBack={() => setEditingWorker(undefined)} onSaved={() => {
           setEditingWorker(undefined);
           setWorkerSaved(true);
@@ -241,23 +248,25 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
           showsVerticalScrollIndicator={false}>
           <View style={styles.topHeader}>
             <Text style={styles.heading}>{t('profileTitle')}</Text>
-            <Pressable
-              onPress={openAccountSecurity}
-              style={styles.gearBtn}
-              hitSlop={8}
-              accessibilityLabel={t('accountSecurityTitle')}>
-              <Settings size={19} color={Colors.textPrimary} strokeWidth={2} />
-            </Pressable>
+            {!workerMode ? (
+              <Pressable
+                onPress={openAccountSecurity}
+                style={styles.gearBtn}
+                hitSlop={8}
+                accessibilityLabel={t('accountSecurityTitle')}>
+                <Settings size={19} color={Colors.textPrimary} strokeWidth={2} />
+              </Pressable>
+            ) : null}
           </View>
 
           {/* Identity Header */}
           <View style={styles.identityRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('tapChangePhoto')}
-              disabled={workerMode && !canEditWorker}
-              onPress={() => workerMode ? openWorkerEditor() : router.push('/(auth)/about-you')}
-              style={styles.avatarWrap}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('tapChangePhoto')}
+                disabled={workerMode && !canEditWorker}
+                onPress={() => workerMode ? openWorkerEditor(1) : router.push('/(auth)/about-you')}
+                style={styles.avatarWrap}>
               <View style={styles.avatarCircle}>
                 {showAvatar && profile?.avatarUrl ? (
                   <Image
@@ -301,12 +310,119 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
             </View>
           ) : null}
           {workerMode && !workerApproved && (worker || worker === null) ? (
-            <View style={styles.workerStatus}>
-              <StatusBanner
-                message={t(!worker ? 'workerRecordUnavailable' : worker.verification === 'rejected' ? 'workerRejected' : 'workerPending')}
-                tone={worker?.verification === 'rejected' ? 'error' : 'info'}
-              />
-            </View>
+            (() => {
+              const isRejected = worker?.verification === 'rejected';
+              const isMissing = !worker;
+              const adminNote = worker?.admin_review_note?.trim() || '';
+              return (
+                <View
+                  style={[
+                    styles.verificationCard,
+                    isRejected
+                      ? styles.verificationCardRejected
+                      : isMissing
+                        ? styles.verificationCardNeutral
+                        : styles.verificationCardPending,
+                  ]}>
+                  <View style={styles.verificationTopRow}>
+                    <View
+                      style={[
+                        styles.verificationIconCircle,
+                        isRejected
+                          ? styles.verificationIconRejected
+                          : styles.verificationIconPending,
+                      ]}>
+                      {isRejected ? (
+                        <AlertCircle size={20} color={Colors.danger} strokeWidth={2.2} />
+                      ) : (
+                        <Clock size={20} color={Colors.amber} strokeWidth={2.2} />
+                      )}
+                    </View>
+                    <View style={styles.verificationCopy}>
+                      <View style={styles.verificationPillRow}>
+                        <View
+                          style={[
+                            styles.verificationPill,
+                            isRejected
+                              ? styles.verificationPillRejected
+                              : styles.verificationPillPending,
+                          ]}>
+                          <Text
+                            style={[
+                              styles.verificationPillText,
+                              isRejected
+                                ? styles.verificationPillTextRejected
+                                : styles.verificationPillTextPending,
+                            ]}>
+                            {t(
+                              isMissing
+                                ? 'workerVerificationIncompleteBadge'
+                                : isRejected
+                                  ? 'workerVerificationBadgeRejected'
+                                  : 'workerVerificationBadgePending'
+                            )}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.verificationTitle}>
+                        {t(
+                          isMissing
+                            ? 'workerVerificationCardTitleIncomplete'
+                            : isRejected
+                              ? 'workerVerificationCardTitleRejected'
+                              : 'workerVerificationCardTitlePending'
+                        )}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.verificationBody}>
+                    {t(
+                      isMissing
+                        ? 'workerRecordUnavailable'
+                        : isRejected
+                          ? 'workerRejected'
+                          : 'workerPendingTimeline'
+                    )}
+                  </Text>
+
+                  {adminNote ? (
+                    <View style={styles.adminNoteBox}>
+                      <View style={styles.adminNoteBoxHeader}>
+                        <MessageSquareWarning size={15} color={Colors.amber} strokeWidth={2.2} />
+                        <Text style={styles.adminNoteBoxTitle}>{t('workerAdminMessageTitle')}</Text>
+                      </View>
+                      <Text style={styles.adminNoteBoxText}>{adminNote}</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.verificationActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => openWorkerEditor(1)}
+                      style={styles.verificationPrimaryBtn}>
+                      <Edit3 size={15} color={Colors.textInverse} strokeWidth={2.2} />
+                      <Text style={styles.verificationPrimaryBtnText}>
+                        {t(adminNote ? 'workerFixAndResubmitBtn' : worker === null ? 'workerCompleteProfile' : 'editProfileBtn')}
+                      </Text>
+                    </Pressable>
+                    {worker ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          hapticLight();
+                          router.push('/(worker)');
+                        }}
+                        style={styles.verificationGhostBtn}>
+                        <Text style={styles.verificationGhostBtnText}>
+                          {t('workerViewStatusBtn')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })()
           ) : null}
 
           {!workerMode || workerApproved ? <Pressable
@@ -332,7 +448,7 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
             <Pressable
               accessibilityRole="button"
               disabled={workerMode && !canEditWorker}
-              onPress={() => workerMode ? openWorkerEditor() : router.push('/(auth)/choose-role')}
+              onPress={() => workerMode ? openWorkerEditor(1) : router.push('/(auth)/choose-role')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
               <View style={styles.menuIconBox}>
                 <Wrench size={18} color={Colors.primary} strokeWidth={1.9} />
@@ -344,6 +460,73 @@ export default function ProfileScreen({ workerMode = false }: { workerMode?: boo
               </View>
               <ChevronRight size={17} color={Colors.textMuted} />
             </Pressable>
+
+            {workerMode && worker ? (
+              <>
+                <View style={styles.divider} />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticLight();
+                    openWorkerEditor(3);
+                  }}
+                  style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+                  <View style={styles.menuIconBox}>
+                    <MapPin size={18} color={Colors.primary} strokeWidth={1.9} />
+                  </View>
+                  <View style={styles.menuCopy}>
+                    <Text style={styles.menuLabel}>{t('serviceAreasSummaryLabel')}</Text>
+                    <Text numberOfLines={1} style={styles.menuSub}>
+                      {worker.location_area}
+                      {worker.work_places && worker.work_places.length > 1
+                        ? ` (+${worker.work_places.length - 1})`
+                        : ''}
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={Colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.divider} />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticLight();
+                    router.push('/manage-portfolio' as never);
+                  }}
+                  style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+                  <View style={styles.menuIconBox}>
+                    <Images size={18} color={Colors.primary} strokeWidth={1.9} />
+                  </View>
+                  <View style={styles.menuCopy}>
+                    <Text style={styles.menuLabel}>{t('managePortfolioTitle')}</Text>
+                    <Text numberOfLines={1} style={styles.menuSub}>
+                      {(worker.portfolio_items?.length || worker.portfolio_urls?.length || 0)} {t('attachedCount')}
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={Colors.textMuted} />
+                </Pressable>
+
+                <View style={styles.divider} />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticLight();
+                    router.push({ pathname: '/worker-portfolio', params: { workerId: worker.id } });
+                  }}
+                  style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+                  <View style={styles.menuIconBox}>
+                    <Eye size={18} color={Colors.primary} strokeWidth={1.9} />
+                  </View>
+                  <View style={styles.menuCopy}>
+                    <Text style={styles.menuLabel}>{t('previewPublicGallery')}</Text>
+                    <Text numberOfLines={1} style={styles.menuSub}>
+                      {t('pastWork')}
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={Colors.textMuted} />
+                </Pressable>
+              </>
+            ) : null}
 
             <View style={styles.divider} />
 
@@ -869,9 +1052,9 @@ const styles = StyleSheet.create({
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 68,
+    minHeight: 60,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: 14,
+    paddingVertical: 11,
     gap: Spacing.md,
   },
   menuRowPressed: {
@@ -913,6 +1096,151 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   workerStatus: { gap: Spacing.sm, marginBottom: Spacing.xl },
+  verificationCard: {
+    borderRadius: 20,
+    borderWidth: 1.25,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    marginBottom: Spacing.xl,
+  },
+  verificationCardPending: {
+    backgroundColor: Colors.warningBg,
+    borderColor: Colors.warningBorder,
+  },
+  verificationCardRejected: {
+    backgroundColor: Colors.dangerBg,
+    borderColor: Colors.errorBorder,
+  },
+  verificationCardNeutral: {
+    backgroundColor: Colors.surfaceTint,
+    borderColor: Colors.accentBorder,
+  },
+  verificationTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  verificationIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  verificationIconPending: {
+    borderColor: Colors.warningBorder,
+  },
+  verificationIconRejected: {
+    borderColor: Colors.errorBorder,
+  },
+  verificationCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  verificationPillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  verificationPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    backgroundColor: Colors.background,
+  },
+  verificationPillPending: {
+    borderColor: Colors.warningBorder,
+  },
+  verificationPillRejected: {
+    borderColor: Colors.errorBorder,
+  },
+  verificationPillText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10.5,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  verificationPillTextPending: {
+    color: Colors.amber,
+  },
+  verificationPillTextRejected: {
+    color: Colors.danger,
+  },
+  verificationTitle: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: Typography.sizes.h3,
+    color: Colors.textPrimary,
+  },
+  verificationBody: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    lineHeight: 20,
+    color: Colors.textSecondary,
+  },
+  adminNoteBox: {
+    padding: Spacing.md,
+    borderRadius: 14,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    gap: 6,
+  },
+  adminNoteBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  adminNoteBoxTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textPrimary,
+  },
+  adminNoteBoxText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: Typography.sizes.callout,
+    lineHeight: 19,
+    color: Colors.textPrimary,
+  },
+  verificationActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  verificationPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primaryBright,
+  },
+  verificationPrimaryBtnText: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textInverse,
+  },
+  verificationGhostBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  verificationGhostBtnText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
   rowDisabled: { opacity: 0.55 },
   logoutBtn: {
     borderColor: Colors.errorBorder,

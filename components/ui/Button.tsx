@@ -120,7 +120,7 @@ export function Button({
       ) : (
         <>
           {leftIcon}
-          <Text style={[styles.labelBase, variantLabelStyle]}>{label}</Text>
+          <Text numberOfLines={2} style={[styles.labelBase, variantLabelStyle]}>{label}</Text>
           {rightIcon}
         </>
       )}
@@ -130,9 +130,10 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    height: 52,
+    minHeight: 52,
     borderRadius: Radii.pill,
     paddingHorizontal: Spacing.xl,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -170,6 +171,8 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   labelBase: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: Typography.sizes.body,
     letterSpacing: -0.1,

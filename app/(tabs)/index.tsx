@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,7 +15,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   ArrowRight,
   Briefcase,
@@ -148,7 +146,7 @@ export default function HomeScreen() {
     return bookings[0] ?? null;
   }, [client, customerId]);
   const {
-    data: activeBooking, loading: bookingLoading, failed: bookingFailed, unavailable: bookingUnavailable,
+    data: activeBooking, failed: bookingFailed, unavailable: bookingUnavailable,
     refreshing: bookingRefreshing, refresh: refreshBooking,
   } = useFocusedBookingQuery(readActiveBooking);
 
@@ -302,35 +300,30 @@ export default function HomeScreen() {
           </Pressable>
         </AnimatedPressable>
 
-        <View style={styles.trackerSection}>
-          <View style={styles.sectionHeader}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>{t('activeBookingTracker')}</Text>
-            <Pressable accessibilityRole="button" onPress={() => {
-              hapticLight();
-              router.push('/(tabs)/bookings');
-            }} hitSlop={8}>
-              <Text style={styles.sectionAction}>{t('tabBookings')}</Text>
-            </Pressable>
+        {bookingFailed || activeBooking ? (
+          <View style={styles.trackerSection}>
+            <View style={styles.sectionHeader}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>{t('activeBookingTracker')}</Text>
+              <Pressable accessibilityRole="button" onPress={() => {
+                hapticLight();
+                router.push('/(tabs)/bookings');
+              }} hitSlop={8}>
+                <Text style={styles.sectionAction}>{t('tabBookings')}</Text>
+              </Pressable>
+            </View>
+            {bookingFailed ? (
+              <Card surface="secondary" style={styles.activeBookingError}>
+                <StatusBanner message={t(bookingUnavailable ? 'directBackendUnavailable' : 'directReadFailed')} />
+                <Button label={t('retry')} variant="outline" loading={bookingRefreshing} onPress={() => void refreshBooking(true)} />
+              </Card>
+            ) : activeBooking ? (
+              <DirectBookingCard booking={activeBooking}
+                worker={workers.find((worker) => worker.id === activeBooking.worker_id)}
+                category={categories.find((category) => category.id === activeBooking.category_id)}
+                canPay={Boolean(customerId && activeBooking.customer_id === customerId)} />
+            ) : null}
           </View>
-          {bookingLoading ? (
-            <ActivityIndicator color={Colors.primaryBright} accessibilityLabel={t('loadingText')} />
-          ) : bookingFailed ? (
-            <Card surface="secondary" style={styles.activeBookingError}>
-              <StatusBanner message={t(bookingUnavailable ? 'directBackendUnavailable' : 'directReadFailed')} />
-              <Button label={t('retry')} variant="outline" loading={bookingRefreshing} onPress={() => void refreshBooking(true)} />
-            </Card>
-          ) : activeBooking ? (
-            <DirectBookingCard booking={activeBooking}
-              worker={workers.find((worker) => worker.id === activeBooking.worker_id)}
-              category={categories.find((category) => category.id === activeBooking.category_id)}
-              canPay={Boolean(customerId && activeBooking.customer_id === customerId)} />
-          ) : (
-            <Card surface="secondary" style={styles.activeBookingEmpty}>
-              <Briefcase size={18} color={Colors.primaryBright} />
-              <Text style={styles.activeBookingEmptyText}>{t('noActiveBookings')}</Text>
-            </Card>
-          )}
-        </View>
+        ) : null}
 
         {/* 4. Quick Filter Chips */}
         <ScrollView
@@ -377,30 +370,15 @@ export default function HomeScreen() {
           <HomeSkeleton />
         ) : (
           <>
-            {/* 5. Post a Gig Vivid Cobalt/Blue Banner */}
+            {/* 5. Post a Gig Vivid Cobalt Banner */}
             <Pressable
               onPress={() => {
                 hapticLight();
                 router.push('/post-gig');
               }}
               style={({ pressed }) => [styles.postGigBanner, pressed && { opacity: 0.94 }]}>
-              <Svg
-                width="100%"
-                height="100%"
-                viewBox="0 0 340 96"
-                preserveAspectRatio="none"
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none">
-                <Defs>
-                  <LinearGradient id="gigGrad" x1="0" y1="0" x2="1" y2="1">
-                    <Stop offset="0%" stopColor="#1D4ED8" />
-                    <Stop offset="100%" stopColor="#2563EB" />
-                  </LinearGradient>
-                </Defs>
-                <Rect x="0" y="0" width="340" height="96" fill="url(#gigGrad)" />
-                <Circle cx="285" cy="18" r="56" fill="rgba(255,255,255,0.09)" />
-                <Circle cx="315" cy="78" r="42" fill="rgba(255,255,255,0.08)" />
-              </Svg>
+              <View pointerEvents="none" style={styles.gigOrbTopRight} />
+              <View pointerEvents="none" style={styles.gigOrbBottomRight} />
 
               <View style={styles.gigBannerIcon}>
                 <Briefcase size={20} color={Colors.primaryBright} strokeWidth={2.2} />
@@ -852,7 +830,25 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xxl,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: Colors.primaryBright,
+    backgroundColor: '#1D4ED8',
+  },
+  gigOrbTopRight: {
+    position: 'absolute',
+    top: -36,
+    right: -12,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  gigOrbBottomRight: {
+    position: 'absolute',
+    bottom: -28,
+    right: 32,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: 'rgba(255,255,255,0.07)',
   },
   gigBannerIcon: {
     width: 44,

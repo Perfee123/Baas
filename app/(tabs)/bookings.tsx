@@ -24,6 +24,7 @@ import {
   Download,
   Edit3,
   FileText,
+  Flame,
   MapPin,
   MessageSquare,
   PauseCircle,
@@ -35,9 +36,11 @@ import {
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react-native';
 import { bookingCardStyles } from '@/components/marketplace/bookingCardStyles';
 import { BookingStageTracker } from '@/components/marketplace/BookingStageTracker';
+import { GigDetailModal } from '@/components/marketplace/GigDetailModal';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -59,7 +62,7 @@ export default function BookingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
-  const { jobs, workers, threads, submitReview, acceptGigOffer, toggleGigActive, deleteGig } =
+  const { jobs, workers, threads, gigOffers, submitReview, acceptGigOffer, toggleGigActive, deleteGig } =
     useAppState();
 
   const [segment, setSegment] = useState<'active' | 'gigs' | 'completed'>('active');
@@ -68,6 +71,7 @@ export default function BookingsScreen() {
   const [reviewJob, setReviewJob] = useState<CustomerJobItem | null>(null);
   const [invoiceJob, setInvoiceJob] = useState<CustomerJobItem | null>(null);
   const [offersGig, setOffersGig] = useState<CustomerJobItem | null>(null);
+  const [enlargedGig, setEnlargedGig] = useState<CustomerJobItem | null>(null);
   const [declinedOfferWorkerIds, setDeclinedOfferWorkerIds] = useState<string[]>([]);
 
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
@@ -82,7 +86,7 @@ export default function BookingsScreen() {
   const [tipLkr, setTipLkr] = useState(200);
 
   const visibleJobs = useMemo(() => {
-    return jobs.filter((job) => {
+    const filtered = jobs.filter((job) => {
       if (segment === 'gigs') return job.bookingType === 'public_post' && job.status === 'open';
       if (job.id.startsWith('job-demo-')) return false;
       if (segment === 'completed') {
@@ -94,6 +98,10 @@ export default function BookingsScreen() {
         job.status !== 'cancelled'
       );
     });
+    if (segment === 'gigs') {
+      return [...filtered].sort((a, b) => (b.priorityBoostLkr ?? 0) - (a.priorityBoostLkr ?? 0));
+    }
+    return filtered;
   }, [jobs, segment, showCancelledOnly]);
 
   const emptyJobs = (
@@ -113,13 +121,45 @@ export default function BookingsScreen() {
 
   const matchingOffers = useMemo(() => {
     if (!offersGig) return [];
+    const submittedForGig = gigOffers
+      .filter((o) => o.gigId === offersGig.id && !declinedOfferWorkerIds.includes(o.workerId))
+      .map((o) => {
+        const dirWorker = workers.find((w) => w.id === o.workerId);
+        const synthesized =
+          dirWorker ??
+          ({
+            id: o.workerId,
+            full_name: o.workerName,
+            avatar_url: o.workerAvatar,
+            hourly_rate_lkr: o.quotedLkr,
+            rating: o.workerRating,
+            is_verified: true,
+            is_available: true,
+            location_area: 'Colombo',
+            bio: o.note || o.workerCategory,
+            completed_jobs: 12,
+            category_id: offersGig.categoryId,
+            category: { id: offersGig.categoryId, name: o.workerCategory, slug: o.workerCategory.toLowerCase(), is_active: true, base_hourly_rate_lkr: o.quotedLkr, sort_order: 1, supports_half_hour: true, icon_name: 'wrench', created_at: o.createdAt },
+          } as (typeof workers)[number]);
+        return {
+          worker: synthesized,
+          quotedLkr: o.quotedLkr,
+          etaLabel: o.etaLabel,
+          note: o.note,
+        };
+      });
+
+    const submittedIds = new Set(submittedForGig.map((s) => s.worker.id));
     const sameCat = workers.filter(
-      (w) => w.category_id === offersGig.categoryId && !declinedOfferWorkerIds.includes(w.id)
+      (w) =>
+        w.category_id === offersGig.categoryId &&
+        !declinedOfferWorkerIds.includes(w.id) &&
+        !submittedIds.has(w.id)
     );
     const pool = (sameCat.length > 0 ? sameCat : workers).filter(
-      (w) => !declinedOfferWorkerIds.includes(w.id)
+      (w) => !declinedOfferWorkerIds.includes(w.id) && !submittedIds.has(w.id)
     );
-    return pool.slice(0, 3).map((w, idx) => ({
+    const directoryOffers = pool.slice(0, Math.max(0, 3 - submittedForGig.length)).map((w, idx) => ({
       worker: w,
       quotedLkr:
         (offersGig.budgetLkr ?? Number(w.hourly_rate_lkr) * 2) + (idx === 0 ? 0 : idx * 250),
@@ -129,8 +169,11 @@ export default function BookingsScreen() {
           : idx === 1
             ? 'Available today 3:00 PM'
             : 'Available tomorrow',
+      note: '',
     }));
-  }, [declinedOfferWorkerIds, offersGig, workers]);
+
+    return [...submittedForGig, ...directoryOffers];
+  }, [declinedOfferWorkerIds, gigOffers, offersGig, workers]);
 
   const openChatForJob = (job: CustomerJobItem) => {
     hapticLight();
@@ -352,14 +395,26 @@ export default function BookingsScreen() {
                         ? t('activeStatus')
                         : t('pendingStatus');
 
-              const isDetailClickable = segment === 'active' || segment === 'completed';
+              const isDetailClickable = segment === 'active' || segment === 'completed' || segment === 'gigs';
+              const isEmergencyGig = job.priorityBoostLkr >= 1000;
+              const isUrgentGig = job.priorityBoostLkr > 0 && job.priorityBoostLkr < 1000;
+              const submittedGigOfferCount = gigOffers.filter((o) => o.gigId === job.id).length;
 
               return (
                 <Pressable
                   key={job.id}
-                  onPress={isDetailClickable ? () => openJobDetail(job) : undefined}
+                  onPress={() => {
+                    if (segment === 'gigs') {
+                      hapticLight();
+                      setEnlargedGig(job);
+                    } else if (isDetailClickable) {
+                      openJobDetail(job);
+                    }
+                  }}
                   style={({ pressed }) => [
                     bookingCardStyles.jobCard,
+                    segment === 'gigs' && isEmergencyGig && styles.emergencyGigCard,
+                    segment === 'gigs' && isUrgentGig && styles.urgentGigCard,
                     isDetailClickable && pressed && { opacity: 0.94 },
                   ]}>
                   <View style={bookingCardStyles.jobTopLine}>
@@ -373,9 +428,51 @@ export default function BookingsScreen() {
                     </View>
                   </View>
 
+                  {segment === 'gigs' && (isEmergencyGig || isUrgentGig || submittedGigOfferCount > 0) ? (
+                    <View style={styles.gigPriorityRow}>
+                      {isEmergencyGig ? (
+                        <View style={styles.gigEmergencyBadge}>
+                          <Zap size={11} color={Colors.danger} fill={Colors.danger} />
+                          <Text style={styles.gigEmergencyBadgeText}>
+                            {t('priorityEmergency')} · +{formatLkr(job.priorityBoostLkr)}
+                          </Text>
+                        </View>
+                      ) : isUrgentGig ? (
+                        <View style={styles.gigUrgentBadge}>
+                          <Flame size={11} color={Colors.amber} />
+                          <Text style={styles.gigUrgentBadgeText}>
+                            {t('priorityUrgent')} · +{formatLkr(job.priorityBoostLkr)}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {submittedGigOfferCount > 0 ? (
+                        <View style={styles.gigOffersCountBadge}>
+                          <Users size={11} color={Colors.primary} />
+                          <Text style={styles.gigOffersCountText}>
+                            {submittedGigOfferCount} {t('proOffersTitle')}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+
                   <Text style={bookingCardStyles.jobDesc} numberOfLines={2}>
                     {job.description}
                   </Text>
+
+                  {segment === 'gigs' && job.photoUrls.length > 0 ? (
+                    <View style={styles.gigThumbStrip}>
+                      {job.photoUrls.slice(0, 3).map((uri, idx) => (
+                        <Image
+                          key={`${uri}-${idx}`}
+                          source={{ uri }}
+                          style={styles.gigThumbImg}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                        />
+                      ))}
+                    </View>
+                  ) : null}
 
                   {isCancelled && job.cancellationReason ? (
                     <View style={styles.cancelNoteBox}>
@@ -729,7 +826,7 @@ export default function BookingsScreen() {
           <Text style={styles.noOffersText}>{t('noRemainingOffers')}</Text>
         ) : (
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.offersList}>
-            {matchingOffers.map(({ worker, quotedLkr, etaLabel }) => (
+            {matchingOffers.map(({ worker, quotedLkr, etaLabel, note }) => (
               <View key={worker.id} style={styles.offerCard}>
                 <View style={styles.offerTop}>
                   {worker.avatar_url ? (
@@ -753,6 +850,12 @@ export default function BookingsScreen() {
                   </View>
                   <Text style={styles.offerPrice}>{formatLkr(quotedLkr)}</Text>
                 </View>
+
+                {note ? (
+                  <Text numberOfLines={2} style={styles.offerNoteText}>
+                    {note}
+                  </Text>
+                ) : null}
 
                 <View style={styles.offerBtns}>
                   <Pressable
@@ -1013,6 +1116,55 @@ export default function BookingsScreen() {
           })()
         ) : null}
       </BottomSheetModal>
+
+      <GigDetailModal
+        visible={Boolean(enlargedGig)}
+        onClose={() => setEnlargedGig(null)}
+        workerView={false}
+        gig={
+          enlargedGig
+            ? {
+                id: enlargedGig.id,
+                title: enlargedGig.title,
+                description: enlargedGig.description,
+                categorySlug: enlargedGig.categoryName.toLowerCase().replace(/\s+/g, '-'),
+                categoryName: enlargedGig.categoryName,
+                area: enlargedGig.address,
+                address: enlargedGig.address,
+                distanceKm: 1.5,
+                budgetMinLkr:
+                  enlargedGig.budgetLkr ??
+                  Math.round(enlargedGig.hourlyRateLkr * Math.max(1, enlargedGig.estimatedHours)),
+                budgetMaxLkr:
+                  (enlargedGig.budgetLkr ??
+                    Math.round(
+                      enlargedGig.hourlyRateLkr * Math.max(1, enlargedGig.estimatedHours)
+                    )) + enlargedGig.priorityBoostLkr,
+                priorityBoostLkr: enlargedGig.priorityBoostLkr,
+                timelineLabel: `${enlargedGig.scheduledDateLabel} · ${enlargedGig.scheduledTimeLabel}`,
+                urgency:
+                  enlargedGig.priorityBoostLkr >= 1000
+                    ? 'emergency'
+                    : enlargedGig.priorityBoostLkr > 0
+                      ? 'urgent'
+                      : 'normal',
+                contactPreference: enlargedGig.scheduledTimeLabel.toLowerCase().includes('whatsapp')
+                  ? 'whatsapp'
+                  : enlargedGig.scheduledTimeLabel.toLowerCase().includes('phone')
+                    ? 'phone'
+                    : 'in_app',
+                customerName: t('directCustomer'),
+                customerPhone: '+94770000101',
+                customerVerified: true,
+                customerCompletedJobs: 1,
+                postedAgoLabel: enlargedGig.scheduledDateLabel,
+                postedAtMs: Date.parse(enlargedGig.createdAt) || Date.now(),
+                responsesCount: gigOffers.filter((o) => o.gigId === enlargedGig.id).length,
+                photoUrls: enlargedGig.photoUrls,
+              }
+            : null
+        }
+      />
     </View>
   );
 }
@@ -1612,5 +1764,80 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: Typography.sizes.caption,
     color: Colors.primary,
+  },
+  emergencyGigCard: {
+    borderColor: Colors.borderError,
+    backgroundColor: '#FFFBFB',
+  },
+  urgentGigCard: {
+    borderColor: '#FDE68A',
+  },
+  gigPriorityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  gigEmergencyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.dangerBg,
+  },
+  gigEmergencyBadgeText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.danger,
+  },
+  gigUrgentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.warningBg,
+  },
+  gigUrgentBadgeText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.amber,
+  },
+  gigOffersCountBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  gigOffersCountText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.primary,
+  },
+  gigThumbStrip: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    marginTop: 2,
+  },
+  gigThumbImg: {
+    width: 66,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  offerNoteText: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 17,
   },
 });

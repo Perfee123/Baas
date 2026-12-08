@@ -144,22 +144,7 @@ interface DisplayReview {
   dateLabel: string;
 }
 
-const FALLBACK_REVIEWS: DisplayReview[] = [
-  {
-    id: 'rev-1',
-    author: 'Amaya Perera',
-    rating: 5,
-    comment: 'Fixed the issue quickly and professionally. Very transparent LKR pricing. Highly recommended!',
-    dateLabel: '2 days ago',
-  },
-  {
-    id: 'rev-2',
-    author: 'Kavinda Silva',
-    rating: 5,
-    comment: 'Arrived right on time, explained the repair clearly, and left the area spotless.',
-    dateLabel: 'Last week',
-  },
-];
+const EMPTY_MODAL_REVIEWS: DisplayReview[] = [];
 
 export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileModalProps) {
   const insets = useSafeAreaInsets();
@@ -170,7 +155,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
-  const [reviews, setReviews] = useState<DisplayReview[]>(FALLBACK_REVIEWS);
+  const [reviews, setReviews] = useState<DisplayReview[]>(EMPTY_MODAL_REVIEWS);
 
   useEffect(() => {
     setBannerWidth(screenWidth);
@@ -194,20 +179,20 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
           setReviews(
             data.map((r, i) => ({
               id: r.id,
-              author: `Verified Customer #${i + 1}`,
+              author: `${t('directCustomer')} #${i + 1}`,
               rating: r.rating,
-              comment: r.comment || 'Great service and timely completion.',
-              dateLabel: new Date(r.created_at).toLocaleDateString('en-LK', {
+              comment: r.comment || t('ratedCompletedFallback'),
+              dateLabel: new Date(r.created_at).toLocaleDateString(`${language}-LK`, {
                 month: 'short',
                 day: 'numeric',
               }),
             }))
           );
         } else {
-          setReviews(FALLBACK_REVIEWS);
+          setReviews(EMPTY_MODAL_REVIEWS);
         }
       } catch {
-        if (active) setReviews(FALLBACK_REVIEWS);
+        if (active) setReviews(EMPTY_MODAL_REVIEWS);
       } finally {
         if (active) setLoadingReviews(false);
       }
@@ -216,7 +201,7 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
     return () => {
       active = false;
     };
-  }, [visible, worker]);
+  }, [language, t, visible, worker]);
 
   if (!worker) return null;
 
@@ -227,14 +212,9 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
   );
 
   const portfolioItems =
-    worker.portfolio_urls && worker.portfolio_urls.length >= 3
-      ? worker.portfolio_urls.slice(0, 3)
-      : [
-          ...(worker.portfolio_urls ?? []),
-          'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=600',
-          'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600',
-          'https://images.unsplash.com/photo-1504148455328-c376907d081c?w=600',
-        ].slice(0, 3);
+    worker.portfolio_items && worker.portfolio_items.length > 0
+      ? worker.portfolio_items.filter((item) => Boolean(item?.url)).slice(0, 3)
+      : (worker.portfolio_urls ?? []).filter(Boolean).slice(0, 3).map((url) => ({ url, title: '', description: '' }));
 
   const bannerHeight = insets.top + 132;
   const svgW = Math.max(bannerWidth, screenWidth, 320);
@@ -468,40 +448,56 @@ export function WorkerProfileModal({ worker, visible, onClose }: WorkerProfileMo
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>{t('pastWork')}</Text>
-                <Pressable onPress={() => openPortfolio()} style={styles.seeAllAction} hitSlop={8}>
-                  <Text style={styles.viewAllLink}>{t('seeAll')}</Text>
-                  <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
-                </Pressable>
-              </View>
-              <View style={styles.portfolioGrid}>
-                {portfolioItems.map((url, idx) => (
-                  <Pressable
-                    key={`${url}-${idx}`}
-                    onPress={() => openPortfolio(idx)}
-                    style={styles.portfolioTile}>
-                    <Image
-                      source={{ uri: url }}
-                      style={styles.portfolioImg}
-                      contentFit="cover"
-                      transition={150}
-                    />
+                {portfolioItems.length > 0 ? (
+                  <Pressable onPress={() => openPortfolio()} style={styles.seeAllAction} hitSlop={8}>
+                    <Text style={styles.viewAllLink}>{t('seeAll')}</Text>
+                    <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
                   </Pressable>
-                ))}
+                ) : null}
               </View>
+              {portfolioItems.length === 0 ? (
+                <View style={styles.reviewCard}>
+                  <Text style={styles.reviewAuthor}>{t('portfolioEmptyTitle')}</Text>
+                  <Text style={styles.reviewComment}>{t('portfolioEmptySub')}</Text>
+                </View>
+              ) : (
+                <View style={styles.portfolioGrid}>
+                  {portfolioItems.map((item, idx) => (
+                    <Pressable
+                      key={`${item.url}-${idx}`}
+                      onPress={() => openPortfolio(idx)}
+                      style={styles.portfolioTile}>
+                      <Image
+                        source={{ uri: item.url }}
+                        style={styles.portfolioImg}
+                        contentFit="cover"
+                        transition={150}
+                      />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
 
             {/* Recent Reviews */}
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>{t('ratingsAndReviews')}</Text>
-                <Pressable onPress={openReviews} style={styles.seeAllAction} hitSlop={8}>
-                  <Text style={styles.viewAllLink}>{t('seeAll')}</Text>
-                  <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
-                </Pressable>
+                {reviews.length > 0 ? (
+                  <Pressable onPress={openReviews} style={styles.seeAllAction} hitSlop={8}>
+                    <Text style={styles.viewAllLink}>{t('seeAll')}</Text>
+                    <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
+                  </Pressable>
+                ) : null}
               </View>
 
               {loadingReviews ? (
                 <ProfileSkeleton />
+              ) : reviews.length === 0 ? (
+                <View style={styles.reviewCard}>
+                  <Text style={styles.reviewAuthor}>{t('reviewsEmptyTitle')}</Text>
+                  <Text style={styles.reviewComment}>{t('reviewsEmptySub')}</Text>
+                </View>
               ) : (
                 <View style={styles.reviewsList}>
                   {reviews.map((rev) => (

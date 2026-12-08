@@ -25,18 +25,20 @@ export function SegmentedControl<T extends string>({
   onChange,
 }: SegmentedControlProps<T>) {
   const width = useSharedValue(0);
+  const count = useSharedValue(Math.max(options.length, 1));
   const index = useSharedValue(Math.max(0, options.findIndex((o) => o.key === value)));
 
   useEffect(() => {
+    count.value = Math.max(options.length, 1);
     index.value = withSpring(Math.max(0, options.findIndex((o) => o.key === value)), {
       damping: 22,
       stiffness: 340,
       mass: 0.85,
     });
-  }, [index, options, value]);
+  }, [count, index, options, value]);
 
   const pillStyle = useAnimatedStyle(() => {
-    const w = width.value / Math.max(options.length, 1);
+    const w = width.value / count.value;
     return {
       width: Math.max(w - 4, 0),
       transform: [{ translateX: index.value * w + 2 }],

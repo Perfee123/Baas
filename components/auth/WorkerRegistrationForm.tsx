@@ -69,7 +69,7 @@ import {
   DEFAULT_WORKER_HOURS,
   getWorkerExtendedDetails,
 } from '@/lib/workerPrefs';
-import type { WorkerDaySchedule, WorkerWorkingHours } from '@/types/database';
+import type { WorkerDaySchedule, WorkerPortfolioItem, WorkerWorkingHours } from '@/types/database';
 import { hapticLight, hapticSelect } from '@/utils/haptics';
 import { detectCurrentDeviceLocation } from '@/utils/locationHelper';
 import {
@@ -92,12 +92,16 @@ export interface WorkerApplication {
   bio: string;
   category_ids: string[];
   verification: 'pending' | 'approved' | 'rejected';
+  is_available?: boolean | null;
   nic_number?: string | null;
   home_address?: string | null;
   work_places?: string[] | null;
   working_hours?: WorkerWorkingHours | null;
   years_experience?: string | null;
   portfolio_urls?: string[] | null;
+  portfolio_items?: WorkerPortfolioItem[] | null;
+  admin_review_note?: string | null;
+  admin_reviewed_at?: string | null;
 }
 
 interface CategoryItem {
@@ -206,11 +210,13 @@ function WorkerCategoryCard({
 
 export function WorkerRegistrationForm({
   application,
+  initialStep = 1,
   onBack,
   onSaved,
   bottomPadding,
 }: {
   application?: WorkerApplication;
+  initialStep?: WizardStep;
   onBack: () => void;
   onSaved?: () => void;
   bottomPadding?: number;
@@ -227,7 +233,7 @@ export function WorkerRegistrationForm({
   const inFlight = useRef(false);
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [step, setStep] = useState<WizardStep>(1);
+  const [step, setStep] = useState<WizardStep>(initialStep);
   const [infoSheetOpen, setInfoSheetOpen] = useState(false);
 
   // Stage 1: Identity & Mandatory Verification (NIC + NIC Front/Back + Residential Address)
@@ -273,9 +279,21 @@ export function WorkerRegistrationForm({
   );
   const [timePickerTarget, setTimePickerTarget] = useState<TimePickerTarget>(null);
   const [yearsExperience, setYearsExperience] = useState(application?.years_experience ?? '');
-  const [pastWorkPhotos, setPastWorkPhotos] = useState<string[]>(
-    application?.portfolio_urls ?? []
-  );
+  const [portfolioItems, setPortfolioItems] = useState<WorkerPortfolioItem[]>(() => {
+    if (application?.portfolio_items && application.portfolio_items.length > 0) {
+      return application.portfolio_items.map((item) => ({
+        url: item.url,
+        title: item.title ?? '',
+        description: item.description ?? '',
+      }));
+    }
+    return (application?.portfolio_urls ?? []).map((url) => ({
+      url,
+      title: '',
+      description: '',
+    }));
+  });
+  const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [bio, setBio] = useState(application?.bio ?? '');
   const [bioFocused, setBioFocused] = useState(false);
   const [bioHeight, setBioHeight] = useState(112);
@@ -337,8 +355,14 @@ export function WorkerRegistrationForm({
       if (!application?.years_experience && saved.yearsExperience) {
         setYearsExperience(saved.yearsExperience);
       }
-      if ((!application?.portfolio_urls || application.portfolio_urls.length === 0) && saved.pastWorkPhotos.length > 0) {
-        setPastWorkPhotos(saved.pastWorkPhotos);
+      if (saved.portfolioItems && saved.portfolioItems.length > 0 && (!application?.portfolio_items || application.portfolio_items.length === 0)) {
+        setPortfolioItems(saved.portfolioItems);
+      } else if ((!application?.portfolio_urls || application.portfolio_urls.length === 0) && saved.pastWorkPhotos.length > 0) {
+        setPortfolioItems((prev) =>
+          prev.length > 0
+            ? prev
+            : saved.pastWorkPhotos.map((url) => ({ url, title: '', description: '' }))
+        );
       }
       if (
         saved.extraRoleSlugs?.includes('cleaner') &&
@@ -536,8 +560,9 @@ export function WorkerRegistrationForm({
   }
 
   async function pickPastWorkPhotos() {
-    if (pastWorkPhotos.length >= 10) return;
+    if (portfolioItems.length >= 10) return;
     setFormError(null);
+    setPortfolioError(null);
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
@@ -547,11 +572,14 @@ export function WorkerRegistrationForm({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsMultipleSelection: true,
-        selectionLimit: 10 - pastWorkPhotos.length,
+        selectionLimit: 10 - portfolioItems.length,
         quality: 0.78,
       });
       if (!result.canceled && result.assets.length > 0) {
-        setPastWorkPhotos((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, 10));
+        setPortfolioItems((prev) => [
+          ...prev,
+          ...result.assets.map((a) => ({ url: a.uri, title: '', description: '' })),
+        ].slice(0, 10));
       }
     } catch {
       setFormError(t('errOpenPhotoLib'));
@@ -661,11 +689,14 @@ export function WorkerRegistrationForm({
 
     const cleanYears = sanitizeTextInput(yearsExperience);
     const yErr = !cleanYears ? t('errWorkerYears') : null;
+    const missingDesc = portfolioItems.some((item) => item.description.trim().length < 3);
+    const pErr = missingDesc ? t('portfolioPhotoDescRequired') : null;
     const cleanBio = sanitizeTextInput(bio);
     const bErr = cleanBio.length < 10 ? t('errWorkerBio') : null;
     setYearsError(yErr);
+    setPortfolioError(pErr);
     setBioError(bErr);
-    return !(yErr || bErr);
+    return !(yErr || pErr || bErr);
   }
 
   function handleNextStep() {
@@ -747,16 +778,22 @@ export function WorkerRegistrationForm({
         workPlaces: mergedPlaces,
         workingHours,
         yearsExperience: cleanYears,
-        pastWorkPhotos,
+        pastWorkPhotos: portfolioItems.map((item) => item.url),
+        portfolioItems: portfolioItems.map((item) => ({
+          url: item.url,
+          title: (item.title ?? '').trim() || undefined,
+          description: sanitizeTextInput(item.description),
+        })),
         extraRoleSlugs: hasExtraCleaner ? ['cleaner'] : [],
       });
       onSaved?.();
     } catch (err) {
-      setFormError(
-        err instanceof Error && err.message === t('workerRegistrationUnavailable')
-          ? err.message
-          : t('authSaveProfileError')
-      );
+      const known =
+        err instanceof Error &&
+        (err.message === t('workerRegistrationUnavailable') ||
+          err.message === t('workerNicUploadFailed') ||
+          err.message === t('authSessionExpired'));
+      setFormError(known ? err.message : t('authSaveProfileError'));
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -1349,58 +1386,102 @@ export function WorkerRegistrationForm({
                   rightAdornment={<Text style={styles.rateSuffix}>{t('workerYearsUnit')}</Text>}
                 />
 
-                {/* Past Work Photos */}
+                {/* Past Work Photos with Descriptions */}
                 <View style={styles.sectionBlock}>
                   <View style={styles.labelRow}>
                     <Text style={[styles.groupLabel, styles.flexLabel]}>
                       {t('workerPastWorkTitle')}
                     </Text>
-                    <Text style={styles.charCount}>{pastWorkPhotos.length} / 10</Text>
+                    <Text style={styles.charCount}>{portfolioItems.length} / 10</Text>
                   </View>
 
-                  {pastWorkPhotos.length === 0 ? (
+                  {portfolioItems.length === 0 ? (
                     <Animated.View entering={FadeInDown.duration(180)}>
                       <Pressable
                         onPress={() => void pickPastWorkPhotos()}
                         style={styles.emptyAddPhotoCard}>
                         <View style={styles.enlargedAddBadge}>
-                          <Plus size={30} color={Colors.textInverse} strokeWidth={2.5} />
+                          <Plus size={26} color={Colors.textInverse} strokeWidth={2.5} />
                         </View>
                         <View style={styles.emptyAddCopy}>
                           <Text style={styles.emptyAddTitle}>{t('addPhotos')}</Text>
                           <Text style={styles.emptyAddSub}>{t('workerPastWorkSub')}</Text>
                         </View>
-                        <Camera size={22} color={Colors.primary} strokeWidth={1.9} />
+                        <Camera size={20} color={Colors.primary} strokeWidth={1.9} />
                       </Pressable>
                     </Animated.View>
                   ) : (
-                    <Animated.View layout={LinearTransition.duration(180)} style={styles.photoGrid}>
-                      {pastWorkPhotos.map((uri, idx) => (
+                    <Animated.View layout={LinearTransition.duration(180)} style={styles.portfolioCardsList}>
+                      {portfolioItems.map((item, idx) => (
                         <Animated.View
-                          key={`${uri}-${idx}`}
+                          key={`${item.url}-${idx}`}
                           entering={ZoomIn.duration(180)}
-                          style={styles.photoSlot}>
-                          <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" />
-                          <Pressable
-                            onPress={() =>
-                              setPastWorkPhotos((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            style={styles.removePhotoBtn}
-                            hitSlop={6}>
-                            <X size={12} color={Colors.textInverse} strokeWidth={2.5} />
-                          </Pressable>
+                          style={styles.portfolioEditCard}>
+                          <View style={styles.portfolioEditTop}>
+                            <View style={styles.photoSlot}>
+                              <Image source={{ uri: item.url }} style={styles.photoThumb} contentFit="cover" />
+                            </View>
+                            <View style={styles.portfolioEditFields}>
+                              <TextInput
+                                value={item.title ?? ''}
+                                onChangeText={(title) => {
+                                  setPortfolioItems((prev) =>
+                                    prev.map((row, at) => (at === idx ? { ...row, title } : row))
+                                  );
+                                }}
+                                placeholder={t('portfolioPhotoTitlePlaceholder')}
+                                placeholderTextColor={Colors.textMuted}
+                                maxLength={80}
+                                style={styles.portfolioMiniInput}
+                              />
+                              <TextInput
+                                value={item.description}
+                                onChangeText={(description) => {
+                                  setPortfolioError(null);
+                                  setPortfolioItems((prev) =>
+                                    prev.map((row, at) => (at === idx ? { ...row, description } : row))
+                                  );
+                                }}
+                                placeholder={t('portfolioPhotoDescPlaceholder')}
+                                placeholderTextColor={Colors.textMuted}
+                                multiline
+                                maxLength={240}
+                                style={[
+                                  styles.portfolioMiniInput,
+                                  styles.portfolioMiniDesc,
+                                  item.description.trim().length < 3 && Boolean(portfolioError) && styles.portfolioInputError,
+                                ]}
+                              />
+                            </View>
+                            <Pressable
+                              onPress={() =>
+                                setPortfolioItems((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              style={styles.removePhotoInlineBtn}
+                              hitSlop={6}>
+                              <X size={14} color={Colors.danger} strokeWidth={2.5} />
+                            </Pressable>
+                          </View>
                         </Animated.View>
                       ))}
 
-                      {pastWorkPhotos.length < 10 ? (
+                      {portfolioItems.length < 10 ? (
                         <Pressable
                           onPress={() => void pickPastWorkPhotos()}
-                          style={styles.addSlot}>
-                          <Plus size={30} color={Colors.primaryBright} strokeWidth={2.4} />
+                          style={styles.addMorePhotoBtn}>
+                          <Plus size={17} color={Colors.primaryBright} strokeWidth={2.4} />
+                          <Text style={styles.addMorePhotoText}>{t('addPhotos')}</Text>
                         </Pressable>
                       ) : null}
                     </Animated.View>
                   )}
+
+                  {portfolioError ? (
+                    <Animated.View entering={FadeIn.duration(160)} style={styles.errorRow}>
+                      <AlertCircle size={14} color={Colors.danger} />
+                      <Text style={styles.errorText}>{portfolioError}</Text>
+                    </Animated.View>
+                  ) : null}
 
                   <Text style={styles.proTip}>{t('workerPastWorkTip')}</Text>
                 </View>
@@ -1582,7 +1663,7 @@ export function WorkerRegistrationForm({
                   <View style={styles.sumRow}>
                     <Text style={styles.sumKey}>{t('pastWork')}</Text>
                     <Text style={styles.sumValWrap}>
-                      {pastWorkPhotos.length} {t('attachedCount')}
+                      {portfolioItems.length} {t('attachedCount')}
                     </Text>
                   </View>
                   <View style={styles.sumRow}>
@@ -1749,8 +1830,10 @@ export function WorkerRegistrationForm({
 
           <ScrollView
             style={styles.dropdownListScroll}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
+            contentContainerStyle={styles.dropdownListContent}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="always"
+            showsVerticalScrollIndicator>
             {renderedDropdownMode === 'district'
               ? filteredDistricts.map((item) => {
                   const active = selectedDistrict === item.district;
@@ -2068,24 +2151,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    paddingHorizontal: Spacing.lg,
+    minHeight: 42,
+    paddingHorizontal: Spacing.md,
     borderRadius: Radii.pill,
     backgroundColor: Colors.surfaceTint,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: Colors.accentBorder,
   },
   detectHeroText: {
     fontFamily: Typography.fonts.headingSemiBold,
-    fontSize: Typography.sizes.body,
+    fontSize: Typography.sizes.callout,
     color: Colors.primaryBright,
   },
   dropdownBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 52,
-    paddingHorizontal: Spacing.lg,
+    minHeight: 46,
+    paddingHorizontal: Spacing.md,
     borderRadius: Radii.input,
     borderWidth: 1.25,
     borderColor: Colors.borderInput,
@@ -2430,6 +2513,72 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
+  },
+  portfolioCardsList: {
+    gap: Spacing.sm,
+  },
+  portfolioEditCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    padding: Spacing.sm,
+  },
+  portfolioEditTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  portfolioEditFields: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  portfolioMiniInput: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.borderInput,
+    backgroundColor: Colors.background,
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12.5,
+    color: Colors.textPrimary,
+  },
+  portfolioMiniDesc: {
+    minHeight: 52,
+    textAlignVertical: 'top',
+  },
+  portfolioInputError: {
+    borderColor: Colors.danger,
+    backgroundColor: Colors.dangerBg,
+  },
+  removePhotoInlineBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.dangerBg,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addMorePhotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 42,
+    borderRadius: Radii.pill,
+    borderWidth: 1.25,
+    borderColor: Colors.accentBorder,
+    backgroundColor: Colors.surfaceTint,
+  },
+  addMorePhotoText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.primary,
   },
   photoSlot: {
     width: 78,
@@ -2804,6 +2953,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sheetBody: {
+    flexShrink: 1,
     paddingHorizontal: Spacing.xl,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.xs,
@@ -2843,6 +2993,9 @@ const styles = StyleSheet.create({
   },
   dropdownListScroll: {
     maxHeight: 300,
+  },
+  dropdownListContent: {
+    paddingBottom: Spacing.sm,
   },
   dropdownOption: {
     flexDirection: 'row',

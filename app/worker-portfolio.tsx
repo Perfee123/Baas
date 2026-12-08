@@ -25,25 +25,8 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { ProfileSkeleton } from '@/components/ui/Skeleton';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-
-const EXTRA_PORTFOLIO_URLS = [
-  'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=900',
-  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=900',
-  'https://images.unsplash.com/photo-1504148455328-c376907d081c?w=900',
-  'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?w=900',
-  'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?w=900',
-  'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=900',
-];
-
-const PROJECT_LABELS = [
-  'Full system installation & testing',
-  'Precision repair & safety check',
-  'Residential upgrade project',
-  'Preventive maintenance service',
-  'Clean finish & quality inspection',
-  'On-site diagnostics & completion',
-];
 
 export default function WorkerPortfolioScreen() {
   const router = useRouter();
@@ -52,20 +35,31 @@ export default function WorkerPortfolioScreen() {
     workerId?: string | string[];
     photoIndex?: string;
   }>();
+  const { profile } = useAuth();
   const { language, t } = useLanguage();
+  const isWorkerMode = profile?.role === 'worker';
   const { worker, isResolving } = useResolvedWorker(workerId);
 
   const portfolioItems = useMemo(() => {
-    const urls = Array.from(
-      new Set([...(worker?.portfolio_urls ?? []), ...EXTRA_PORTFOLIO_URLS])
-    ).slice(0, 6);
-    const area = worker?.location_area ?? 'Colombo';
+    const area = worker?.location_area ?? 'Sri Lanka';
+    if (worker?.portfolio_items && worker.portfolio_items.length > 0) {
+      return worker.portfolio_items
+        .filter((item) => Boolean(item?.url))
+        .map((item, idx) => ({
+          url: item.url,
+          title: item.title?.trim() || `${t('pastWork')} #${idx + 1}`,
+          description: item.description?.trim() || '',
+          area,
+        }));
+    }
+    const urls = Array.from(new Set((worker?.portfolio_urls ?? []).filter(Boolean)));
     return urls.map((url, idx) => ({
       url,
-      title: PROJECT_LABELS[idx % PROJECT_LABELS.length],
+      title: `${t('pastWork')} #${idx + 1}`,
+      description: '',
       area,
     }));
-  }, [worker?.location_area, worker?.portfolio_urls]);
+  }, [t, worker?.location_area, worker?.portfolio_items, worker?.portfolio_urls]);
 
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -157,93 +151,129 @@ export default function WorkerPortfolioScreen() {
           { paddingBottom: insets.bottom + 104 },
         ]}
         showsVerticalScrollIndicator={false}>
-        {/* Featured Hero Project Photo */}
-        {featuredItem ? (
-          <Animated.View entering={FadeInDown.duration(200)}>
-            <Pressable
-              onPress={() => setActiveIndex(0)}
-              style={styles.featuredCard}>
-              <Image
-                source={{ uri: featuredItem.url }}
-                style={styles.featuredImg}
-                contentFit="cover"
-                transition={180}
-              />
-              <View style={styles.featuredScrim} />
-              <View style={styles.featuredContent}>
-                <View style={styles.featuredTopBadge}>
-                  <BadgeCheck size={12} color={Colors.primaryBright} />
-                  <Text style={styles.featuredTopBadgeText}>{t('verifiedWorkBadge')}</Text>
-                </View>
-                <Text numberOfLines={1} style={styles.featuredTitle}>
-                  {featuredItem.title}
-                </Text>
-                <View style={styles.featuredLocRow}>
-                  <MapPin size={12} color="rgba(255,255,255,0.85)" />
-                  <Text style={styles.featuredLocText}>{featuredItem.area}</Text>
-                </View>
-              </View>
-            </Pressable>
-          </Animated.View>
-        ) : null}
-
-        {/* 2-Column Photo Grid */}
-        <View style={styles.gridHeader}>
-          <Text style={styles.gridSectionTitle}>{t('recentProjectsTitle')}</Text>
-          <Text style={styles.gridHint}>{t('tapPhotoInspect')}</Text>
-        </View>
-
-        <View style={styles.grid}>
-          {gridItems.map((item, idx) => {
-            const realIndex = idx + 1;
-            return (
-              <Animated.View
-                key={`${item.url}-${realIndex}`}
-                entering={FadeInDown.delay(idx * 45).duration(200)}
-                style={styles.gridCell}>
+        {portfolioItems.length === 0 ? (
+          <View style={styles.emptyWrap}>
+            <Text style={styles.emptyTitle}>{t('portfolioEmptyTitle')}</Text>
+            <Text style={styles.emptySub}>{t('portfolioEmptySub')}</Text>
+          </View>
+        ) : (
+          <>
+            {/* Featured Hero Project Card (Clean Light-Mode Editorial Card) */}
+            {featuredItem ? (
+              <Animated.View entering={FadeInDown.duration(200)}>
                 <Pressable
-                  onPress={() => setActiveIndex(realIndex)}
-                  style={styles.gridCard}>
-                  <View style={styles.gridImageBox}>
+                  onPress={() => setActiveIndex(0)}
+                  style={styles.featuredCard}>
+                  <View style={styles.featuredPhotoWrap}>
                     <Image
-                      source={{ uri: item.url }}
-                      style={styles.gridImage}
+                      source={{ uri: featuredItem.url }}
+                      style={styles.featuredImg}
                       contentFit="cover"
-                      transition={160}
+                      transition={180}
                     />
-                    <View style={styles.indexPill}>
-                      <Text style={styles.indexPillText}>#{realIndex + 1}</Text>
+                    <View style={styles.featuredOverlayBadge}>
+                      <BadgeCheck size={12} color={Colors.primaryBright} />
+                      <Text style={styles.featuredTopBadgeText}>{t('verifiedWorkBadge')}</Text>
                     </View>
                   </View>
-                  <View style={styles.gridMeta}>
-                    <Text numberOfLines={2} style={styles.gridTitle}>
-                      {item.title}
+                  <View style={styles.featuredMetaBox}>
+                    <Text numberOfLines={2} style={styles.featuredTitle}>
+                      {featuredItem.title}
                     </Text>
-                    <Text numberOfLines={1} style={styles.gridArea}>
-                      {item.area}
-                    </Text>
+                    {featuredItem.description ? (
+                      <Text numberOfLines={3} style={styles.featuredDesc}>
+                        {featuredItem.description}
+                      </Text>
+                    ) : null}
+                    <View style={styles.featuredLocRow}>
+                      <MapPin size={12} color={Colors.primary} />
+                      <Text style={styles.featuredLocText}>{featuredItem.area}</Text>
+                    </View>
                   </View>
                 </Pressable>
               </Animated.View>
-            );
-          })}
-        </View>
+            ) : null}
+
+            {/* 2-Column Photo Grid */}
+            {gridItems.length > 0 ? (
+              <>
+                <View style={styles.gridHeader}>
+                  <Text style={styles.gridSectionTitle}>{t('recentProjectsTitle')}</Text>
+                  <Text style={styles.gridHint}>{t('tapPhotoInspect')}</Text>
+                </View>
+
+                <View style={styles.grid}>
+                  {gridItems.map((item, idx) => {
+                    const realIndex = idx + 1;
+                    return (
+                      <Animated.View
+                        key={`${item.url}-${realIndex}`}
+                        entering={FadeInDown.delay(idx * 45).duration(200)}
+                        style={styles.gridCell}>
+                        <Pressable
+                          onPress={() => setActiveIndex(realIndex)}
+                          style={styles.gridCard}>
+                          <View style={styles.gridImageBox}>
+                            <Image
+                              source={{ uri: item.url }}
+                              style={styles.gridImage}
+                              contentFit="cover"
+                              transition={160}
+                            />
+                            <View style={styles.indexPill}>
+                              <Text style={styles.indexPillText}>#{realIndex + 1}</Text>
+                            </View>
+                          </View>
+                          <View style={styles.gridMeta}>
+                            <Text numberOfLines={2} style={styles.gridTitle}>
+                              {item.title}
+                            </Text>
+                            {item.description ? (
+                              <Text numberOfLines={2} style={styles.gridDesc}>
+                                {item.description}
+                              </Text>
+                            ) : null}
+                            <Text numberOfLines={1} style={styles.gridArea}>
+                              {item.area}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      </Animated.View>
+                    );
+                  })}
+                </View>
+              </>
+            ) : null}
+          </>
+        )}
       </ScrollView>
 
-      {/* Sticky Bottom CTA Bar */}
+      {/* Sticky Bottom CTA Bar (Role-aware) */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(16, insets.bottom + 10) }]}>
-        <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
-          <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
-            {t('chatLabel')}
-          </Text>
-        </Pressable>
+        {isWorkerMode ? (
+          <Pressable
+            onPress={() => router.replace('/manage-portfolio' as never)}
+            style={styles.bookCtaBtn}>
+            <Text numberOfLines={1} style={styles.bookCtaText}>
+              {t('editPastWorkBtn')}
+            </Text>
+          </Pressable>
+        ) : (
+          <>
+            <Pressable onPress={handleChat} style={styles.chatCtaBtn}>
+              <MessageSquare size={18} color={Colors.textInverse} strokeWidth={2.1} />
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.chatCtaText}>
+                {t('chatLabel')}
+              </Text>
+            </Pressable>
 
-        <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
-            {t('bookNow')}
-          </Text>
-        </Pressable>
+            <Pressable onPress={handleBook} style={styles.bookCtaBtn}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.bookCtaText}>
+                {t('bookNow')}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </View>
 
       {/* Fullscreen Lightbox Viewer */}
@@ -281,6 +311,11 @@ export default function WorkerPortfolioScreen() {
                 <Text style={styles.lightboxTitle}>
                   {portfolioItems[activeIndex].title}
                 </Text>
+                {portfolioItems[activeIndex].description ? (
+                  <Text style={styles.lightboxDesc}>
+                    {portfolioItems[activeIndex].description}
+                  </Text>
+                ) : null}
                 <Text style={styles.lightboxSub}>
                   {t('completedByPrefix')}
                   {worker.full_name} • {portfolioItems[activeIndex].area}
@@ -363,6 +398,14 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.h3,
     color: Colors.textPrimary,
+    textAlign: 'center',
+  },
+  emptySub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
   },
   header: {
     flexDirection: 'row',
@@ -432,36 +475,39 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
   },
   featuredCard: {
-    height: 214,
     borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: Colors.surfaceTint,
+    backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  featuredPhotoWrap: {
+    width: '100%',
+    height: 214,
+    backgroundColor: Colors.surfaceTint,
     position: 'relative',
-    justifyContent: 'flex-end',
   },
   featuredImg: {
-    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
   },
-  featuredScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(11, 19, 36, 0.42)',
-  },
-  featuredContent: {
-    padding: Spacing.lg,
-    gap: 4,
-  },
-  featuredTopBadge: {
-    alignSelf: 'flex-start',
+  featuredOverlayBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    marginBottom: 4,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  featuredMetaBox: {
+    padding: Spacing.lg,
+    gap: 5,
   },
   featuredTopBadgeText: {
     fontFamily: Typography.fonts.bodySemiBold,
@@ -471,17 +517,24 @@ const styles = StyleSheet.create({
   featuredTitle: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: 17,
-    color: Colors.textInverse,
+    color: Colors.textPrimary,
+  },
+  featuredDesc: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textSecondary,
+    lineHeight: 19,
   },
   featuredLocRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    marginTop: 2,
   },
   featuredLocText: {
-    fontFamily: Typography.fonts.bodyMedium,
+    fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.88)',
+    color: Colors.primary,
   },
   gridHeader: {
     flexDirection: 'row',
@@ -552,6 +605,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textPrimary,
     lineHeight: 17,
+  },
+  gridDesc: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11.5,
+    color: Colors.textSecondary,
+    lineHeight: 16,
   },
   gridArea: {
     fontFamily: Typography.fonts.bodyRegular,
@@ -657,6 +716,13 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.headingSemiBold,
     fontSize: 15,
     color: Colors.textInverse,
+  },
+  lightboxDesc: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.92)',
+    lineHeight: 19,
+    marginTop: 2,
   },
   lightboxSub: {
     fontFamily: Typography.fonts.bodyRegular,
