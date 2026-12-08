@@ -1,7 +1,6 @@
 <div align="center">
   <img src="./assets/images/icon.png" alt="Baas Logo" width="120" />
   <h1>Baas (බාස්)</h1>
-  <hr />
   <p>An on-demand skilled trades marketplace for Sri Lanka — find verified pros, manage bookings, and track jobs end-to-end.</p>
   <p>
     <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Web-007ec6?style=flat-square" alt="Platform: Android, iOS, Web" />
