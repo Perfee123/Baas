@@ -1,54 +1,162 @@
-# බාස් (Baas) — On-Demand Skilled Trades Marketplace (Sri Lanka)
+# බාස් (Baas) — On-Demand Skilled Trades Marketplace
 
-**Baas (බාස්)** is an Expo / React Native mobile application connecting homeowners and businesses across Sri Lanka with verified local tradespeople (Electricians, Plumbers, Carpenters, Painters, Gardeners, Contractors, AC Technicians, and Cleaners).
+<p align="left">
+  <strong>Trilingual (EN · සිංහල · தமிழ்) skilled trades marketplace for Sri Lanka</strong><br/>
+  Connecting homeowners and businesses with verified local professionals — Electricians, Plumbers, Carpenters, Painters, Gardeners, Contractors, AC Technicians, and Cleaners.
+</p>
 
-Currently, the **Customer** experience is implemented end-to-end. The **Worker (Pro)** section is scoped for the next phase (currently marked as *Under Maintenance* on the role selection screen).
+![Expo SDK 53](https://img.shields.io/badge/Expo-~53.0-000020?style=flat-square&logo=expo)
+![React Native 0.79](https://img.shields.io/badge/React%20Native-0.79.6-61DAFB?style=flat-square&logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%26%20RPCs-3ECF8E?style=flat-square&logo=supabase)
+![Clerk Auth](https://img.shields.io/badge/Auth-Clerk-6C47FF?style=flat-square&logo=clerk)
+
+---
+
+## Overview
+
+**බාස් (Baas)** is a full-stack, cross-platform (Android, iOS, and Web) marketplace built with **Expo Router**, **Clerk**, and **Supabase**, paired with a standalone **Operations & KYC Admin Workstation** in [`admin/`](./admin).
+
+| Surface | Key Capabilities | Entry Point |
+| :--- | :--- | :--- |
+| **Customer App** | Service discovery, map & category search, direct bookings, 4-step public gig posting, offer comparison, live job tracking, quick completion confirmation, Card/Cash checkout, PDF invoices, and worker reviews. | [`app/(tabs)/`](./app/(tabs)) |
+| **Worker (Pro) Portal** | NIC/KYC verification flow, availability toggle, summary stats, nearby & open customer gigs feed, offer submission/update/withdrawal, quotation builder, live job timer (`HH:MM:SS`), earnings & fee ledger, and portfolio manager. | [`app/(worker)/`](./app/(worker)) |
+| **Admin Workstation** | Standalone Express + Supabase `service_role` dashboard for live chat moderation, worker KYC inspection & approval, bookings/payments ledger, category rate management, and `Ctrl+K` command palette. | [`admin/`](./admin) |
 
 ---
 
 ## Tech Stack
 
-- **Framework**: [Expo](https://expo.dev) (`~53.0.27`) with [Expo Router](https://docs.expo.dev/router/introduction) (`~5.1.11`, typed routes) & React Native (`0.79.6`)
+- **Mobile & Web Framework**: [Expo](https://expo.dev) (`~53.0.27`), [Expo Router](https://docs.expo.dev/router/introduction) (`~5.1.11`, typed routes), React Native (`0.79.6`), React (`19.0.0`)
 - **Language**: TypeScript (`~5.8.3`)
-- **Authentication**: [Clerk](https://clerk.com) (`@clerk/expo`) for email/password sign-up, OTP verification, sign-in, password reset, and session management
-- **Backend / Database**: [Supabase](https://supabase.com) (`@supabase/supabase-js`) with Postgres migrations in `supabase/migrations/`
-- **UI & Animations**: `react-native-reanimated`, `lucide-react-native`, `react-native-svg`, `expo-image`, `react-native-maps`
-- **Utilities**: `expo-print` & `expo-sharing` (PDF invoices/receipts), `expo-location`, `expo-image-picker`, `expo-haptics`, `@react-native-async-storage/async-storage`
-- **Localization**: Trilingual support (**English**, **සිංහල / Sinhala**, **தமிழ் / Tamil**) via `context/LanguageContext.tsx` and `constants/translations.ts`
+- **Authentication**: [Clerk](https://clerk.com) (`@clerk/expo`) — email/password, 6-digit OTP verification, password reset, and secure token persistence
+- **Backend & Database**: [Supabase](https://supabase.com) (`@supabase/supabase-js`) — Postgres tables, RLS policies, RPC lifecycle functions, Storage buckets, and Deno Edge Function (`booking-assistant`)
+- **UI & Native Modules**: `react-native-reanimated`, `lucide-react-native`, `react-native-maps`, `react-native-svg`, `expo-image`, `expo-location`, `expo-image-picker`, `expo-print`, `expo-sharing`, `expo-haptics`
+- **Admin Console**: Node.js + Express (`admin/server.mjs`) with vanilla HTML/CSS/JS frontend
+- **Localization**: Trilingual (`en`, `si`, `ta`) via [`context/LanguageContext.tsx`](./context/LanguageContext.tsx) and [`constants/translations.ts`](./constants/translations.ts)
 
 ---
 
-## Getting Started
+## Prerequisites
 
-### 1. Install dependencies
+- **Node.js** `18+` (LTS recommended) and **npm**
+- **Expo Go** on a physical Android/iOS device, or **Android Studio** / **Xcode** for simulators, or a modern web browser
+- A **Clerk** project (Publishable Key)
+- A **Supabase** project (Project URL, Publishable/Anon Key, and Service Role Key for the admin console)
+
+---
+
+## Getting Started (Mobile & Web App)
+
+### 1. Clone and install dependencies
 
 ```bash
+git clone https://github.com/Perfee123/Baas.git
+cd Baas
 npm install
 ```
 
 ### 2. Configure environment variables
 
-Copy `.env.example` to `.env` and fill in your keys:
+Copy the example environment file and populate your Clerk and Supabase credentials:
 
 ```bash
+# macOS / Linux
+cp .env.example .env
+
+# Windows (PowerShell)
+Copy-Item .env.example .env
+```
+
+Edit `.env`:
+
+```env
 EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 EXPO_PUBLIC_SUPABASE_KEY=sb_publishable_your_key
 EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
 ```
 
-### 3. Start the dev server
+> **Note:** Never commit `.env` files or place `SUPABASE_SERVICE_ROLE_KEY` in the mobile app bundle.
+
+### 3. Apply Supabase migrations
+
+Ensure all SQL migrations in [`supabase/migrations/`](./supabase/migrations) are applied to your Supabase Postgres database (via the Supabase CLI or Supabase SQL Editor), and optionally deploy the Edge Function in [`supabase/functions/booking-assistant/`](./supabase/functions/booking-assistant).
+
+```bash
+# Optional: if using Supabase CLI
+npx supabase db push
+npx supabase functions deploy booking-assistant
+```
+
+### 4. Start the Expo development server
 
 ```bash
 npx expo start
 ```
 
-You can run the app in:
-- **Expo Go** (scan the QR code)
-- **Android Emulator** (`npx expo start --android`)
-- **iOS Simulator** (`npx expo start --ios`)
-- **Web** (`npx expo start --web`)
+Choose a target from the Expo Dev Tools CLI or launch directly:
 
-### 4. Lint & Typecheck
+```bash
+npm run android   # Build & run native Android dev client (expo run:android)
+npm run ios       # Build & run native iOS dev client (expo run:ios)
+npm run web       # Launch in web browser (expo start --web)
+```
+
+Or scan the QR code using **Expo Go** on Android/iOS.
+
+> **Note on Native Modules:** Packages such as `react-native-maps` and `expo-secure-store` behave best in a native development build (`npx expo run:android` / `npx expo run:ios` or `npx eas-cli@latest build --profile development`).
+
+---
+
+## Running the Admin Workstation
+
+The Operations & KYC Admin Panel lives in [`admin/`](./admin) and runs independently from the mobile app.
+
+### 1. Configure admin environment variables
+
+```bash
+cd admin
+cp .env.example .env   # PowerShell: Copy-Item .env.example .env
+```
+
+Fill in `admin/.env`:
+
+```env
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-this-strong-password
+ADMIN_SESSION_SECRET=replace-with-a-long-random-secret-string
+PORT=4000
+# CLERK_SECRET_KEY=sk_test_...   # Optional: backfill user emails from Clerk
+```
+
+### 2. Install & start
+
+```bash
+npm install
+npm start       # or `npm run dev` for watch mode
+```
+
+Open **`http://localhost:4000`** in your browser. See [`admin/README.md`](./admin/README.md) for deployment instructions (Vercel, Render, Railway, Fly.io).
+
+---
+
+## Available Scripts & Verification
+
+Run from the repository root:
+
+| Command | Description |
+| :--- | :--- |
+| `npm start` / `npx expo start` | Start the Metro bundler / Expo Dev Server |
+| `npm run web` | Start Expo Web |
+| `npm run android` | Compile and run native Android app |
+| `npm run ios` | Compile and run native iOS app |
+| `npm run lint` / `npx expo lint` | Run ESLint (`eslint-config-expo`) |
+| `npx tsc --noEmit` | Run strict TypeScript typechecking |
+| `npx expo-doctor` | Diagnose Expo SDK and dependency compatibility |
+
+Always verify before committing:
 
 ```bash
 npx tsc --noEmit
@@ -60,97 +168,62 @@ npx expo lint
 ## Project Structure
 
 ```text
-app/                        # Expo Router screens & layouts (file-based routing)
-├── _layout.tsx             # Root layout: fonts, Clerk, SafeArea, Auth & AppState providers, route guards
-├── (auth)/                 # Authentication & onboarding flow
-│   ├── _layout.tsx         # Protected auth stack
-│   ├── login.tsx           # Welcome Back sign-in
-│   ├── signup.tsx          # Create Account with live password rules
-│   ├── verify-otp.tsx      # 6-digit email OTP verification
-│   ├── forgot-password.tsx # 3-step password reset flow
-│   ├── choose-role.tsx     # Customer vs Worker (Worker currently disabled/maintenance)
-│   └── about-you.tsx       # Profile setup (name, phone, avatar, Colombo/SL address & map pin)
-├── (tabs)/                 # Main Customer Tab Navigator
-│   ├── index.tsx           # Home: search, map preview, quick tasks, promos, featured pros
-│   ├── explore.tsx         # Browse/filter pros by category & rating
-│   ├── bookings.tsx        # Active bookings, Open Gigs (offers/edit/pause/delete), Completed & Cancelled
-│   ├── chats.tsx           # Messaging inbox with pros
-│   └── profile.tsx         # Settings, saved cards (2 slots), addresses, language, security, logout
-├── book-service.tsx        # Direct booking flow (calendar, time slots, location, issue, summary)
-├── post-gig.tsx            # 4-step public gig wizard (category/details, media/budget, notes/timeline, review)
-├── booking-detail.tsx      # Full booking breakdown, stage tracker, cancel/rebook, invoice
-├── checkout.tsx            # Card/Cash checkout, spend-based promo codes (SPEND800, SAVE500, BAAS30), PDF receipt
-├── add-card.tsx            # Live card preview + validation + encryption info sheet
-├── worker/[id].tsx         # Worker profile, stats, bio, portfolio, reviews, Book Now / Chat
-├── worker-portfolio.tsx    # Worker portfolio gallery
-├── worker-reviews.tsx      # Worker reviews list
-├── chat/[id].tsx           # Job chat thread with approval cards, negotiation & photo sharing
-├── promo/[id].tsx          # Promo offer details & copy code
-├── search.tsx              # Global search across categories & workers
-├── account-security.tsx    # Account security settings
-├── change-password.tsx     # Password update flow
-└── legal.tsx               # Terms of Service & Privacy Policy
-
-components/                 # Reusable UI & domain components
-├── auth/AuthScaffold.tsx   # Patterned hero + curved white sheet + keyboard-aware scroll
-├── home/                   # LocationSheet, NotificationsSheet
-├── marketplace/            # WorkerCard, BookingStageTracker, CategorySvgIcon, WorkerProfileModal
-└── ui/                     # Button, Card, Input, BottomSheetModal, BaasLogo, HomeMap, OtpInput, etc.
-
-context/
-├── AuthContext.tsx         # Clerk auth + Supabase `profiles` hydration & onboarding state
-├── AppStateContext.tsx     # Marketplace data, bookings, gigs, chats, cards, addresses, notifications
-└── LanguageContext.tsx     # EN / SI / TA language state & `t()` helper
-
-constants/
-├── theme.ts                # Design system tokens (Strict Light Mode, Colors, Radii, Spacing, Typography)
-└── translations.ts         # All EN / SI / TA strings
-
-lib/
-├── supabase.ts             # Supabase client
-└── customerPrefs.ts        # AsyncStorage helpers for saved addresses, cards, notifications
-
-types/
-└── database.ts             # Shared TypeScript interfaces (`Profile`, `Worker`, `Job`, `UserRole`, etc.)
-
-utils/
-├── pdfGenerator.ts         # HTML + raw PDF 1.4 generator & share/print helpers
-├── validation.ts           # LKR formatting, Sri Lankan phone/email/password validation
-├── locationHelper.ts       # Expo Location & reverse geocoding helpers
-├── clerkErrors.ts          # Friendly Clerk error mapping
-└── haptics.ts              # Cross-platform haptic feedback wrappers
-
-supabase/migrations/        # Postgres schema migrations
+Baas/
+├── app/                              # Expo Router file-based screens & layouts
+│   ├── _layout.tsx                   # Root providers (Clerk, Auth, AppState, Language) & role route guards
+│   ├── (auth)/                       # Login, signup, OTP verify, forgot password, role picker, onboarding
+│   ├── (tabs)/                       # Customer tabs (Home, Explore, Bookings, Inbox, Profile + completion prompt)
+│   ├── (worker)/                     # Worker tabs (Home, Jobs/Gigs, Bookings, Chats, Earnings, Profile)
+│   ├── book-service.tsx              # Direct booking wizard
+│   ├── post-gig.tsx                  # 4-step public gig posting wizard
+│   ├── booking-detail.tsx            # Direct booking & gig overview
+│   ├── job-timer.tsx                 # Live HH:MM:SS elapsed job timer for active bookings
+│   ├── job-completion.tsx            # Mutual work completion & summary
+│   ├── create-quotation.tsx          # Worker quotation builder
+│   ├── manage-portfolio.tsx          # Worker portfolio upload & management
+│   ├── checkout.tsx                  # Card / Cash checkout, promo codes, PDF receipt
+│   ├── add-card.tsx                  # Saved payment card manager
+│   ├── chat/[id].tsx                 # Real-time job chat, approvals & negotiation
+│   └── worker/[id].tsx               # Public worker profile, reviews & portfolio
+├── components/
+│   ├── auth/                         # AuthScaffold, WorkerRegistrationForm
+│   ├── home/                         # LocationSheet, NotificationsSheet
+│   ├── marketplace/                  # DirectBooking*, WorkerDashboard, WorkerRequestsScreen, GigDetailModal, ReviewWorkerSheet
+│   ├── profile/                      # Shared ProfileScreen
+│   └── ui/                           # Strict Light Mode primitives (Button, Card, Input, BottomSheetModal, HomeMap, etc.)
+├── context/
+│   ├── AuthContext.tsx               # Clerk session + Supabase profile/role hydration
+│   ├── AppStateContext.tsx           # Categories, workers, gigs, offers, cards, addresses, threads
+│   └── LanguageContext.tsx           # EN / SI / TA localization context
+├── constants/
+│   ├── theme.ts                      # Design tokens (Colors, Typography, Radii, Spacing)
+│   ├── translations.ts               # Trilingual strings (EN / සිංහල / தமிழ்)
+│   └── sriLankaCities.ts             # Sri Lankan district/city directory
+├── lib/                              # Supabase client, direct booking RPCs, open gigs, worker dashboard, prefs
+├── utils/                            # Validation, LKR formatting, PDF generator, maps/coords, contact links, haptics
+├── types/database.ts                 # Shared TypeScript database & domain types
+├── supabase/
+│   ├── migrations/                   # Postgres schema, RLS, RPCs & audit migrations
+│   └── functions/booking-assistant/  # Supabase Edge Function
+└── admin/                            # Standalone Express + Supabase Operations Workstation
 ```
 
 ---
 
-## What Is Built (Customer Side)
+## Design & Architecture Notes
 
-- **Auth & Onboarding**: Clerk email/password auth, 6-digit OTP verification, password reset, role picker, and profile setup with Sri Lankan phone validation (`+94`) and map pin selection.
-- **Discovery & Search**: Home dashboard with quick tasks, spend-based promo banners, map view (`HomeMap` native + web), category explorer, and worker profile/portfolio/reviews pages.
-- **Direct Booking & Public Gig Posting**:
-  - **Direct Booking** (`book-service.tsx`): 30-day calendar picker with quick date pills, time slots + custom time stepper, location picker, issue description, and instant chat thread creation.
-  - **Post a Gig** (`post-gig.tsx`): 4-step wizard supporting up to 10 photos, optional 5-minute video, min/max LKR budget, priority tiers (Standard/Urgent/Emergency), timeline, and phone/WhatsApp preference.
-- **Bookings & Gig Management** (`bookings.tsx`):
-  - **Active**: Live `BookingStageTracker`, chat shortcut, checkout/invoice access, and booking details.
-  - **Open Gigs**: Review incoming pro offers, edit gig, pause/reactivate gig, or delete gig.
-  - **Completed / Cancelled**: View/download PDF invoices, leave star ratings + LKR tips, rebook, and toggle cancelled bookings.
-- **In-App Chat & Negotiation** (`chat/[id].tsx`): Text & image messaging, pro approval cards with itemized materials, and customer counter-offer negotiation.
-- **Checkout & Receipts** (`checkout.tsx`, `add-card.tsx`): Card (up to 2 saved slots) & Cash on Completion, spend-based promo codes (`SPEND800`, `SAVE500`, `BAAS30`), and downloadable/printable PDF receipts.
+- **Strict Light Mode**: Configured with `"userInterfaceStyle": "light"` in [`app.json`](./app.json) using centralized tokens in [`constants/theme.ts`](./constants/theme.ts).
+- **Role-Based Route Protection**: Root and layout guards in [`app/_layout.tsx`](./app/_layout.tsx), [`app/(tabs)/_layout.tsx`](./app/(tabs)/_layout.tsx), and [`app/(worker)/_layout.tsx`](./app/(worker)/_layout.tsx) isolate Customer and Worker routes cleanly.
+- **Currency & Locale**: All monetary amounts are formatted in Sri Lankan Rupees (`LKR`) via `formatLkr()` / `formatLkrMinorUnits()` in [`utils/validation.ts`](./utils/validation.ts).
 
 ---
 
-## Handoff Notes for the Worker Section
+## Building for Production (EAS)
 
-The codebase is ready for the **Worker (Pro)** experience to be built alongside the existing Customer flow:
+Use [EAS CLI](https://docs.expo.dev/eas/) to build and distribute cloud binaries or OTA updates:
 
-1. **Role Enablement**:
-   - `types/database.ts` already defines `UserRole = 'customer' | 'worker' | 'admin'`.
-   - `app/(auth)/choose-role.tsx` has the `worker` card stubbed with `disabled: true` and an *Under Maintenance* badge—enable this option when worker routes are ready.
-2. **Recommended Route Separation**:
-   - Create a dedicated `app/(worker)/` route group (mirroring `app/(tabs)/`) and guard it in `app/_layout.tsx` using `profile.role === 'worker'` so customers and workers get tailored tab navigators while sharing `components/ui/`, `constants/theme.ts`, and `utils/`.
-3. **Shared Contracts**:
-   - Reuse `Colors`, `Radii`, `Spacing`, and `Typography` from `constants/theme.ts` (strict Light Mode, Deep Cobalt `#1E40AF`, Royal Blue `#2563EB`, Inter + Plus Jakarta Sans).
-   - Reuse `Job`, `Worker`, `ServiceCategory`, `JobStatus`, and `ApprovalStatus` from `types/database.ts`.
-   - Add new worker UI strings to `constants/translations.ts` across all three locales (`en`, `si`, `ta`).
+```bash
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform ios --profile preview
+npx eas-cli@latest update --branch production
+```
