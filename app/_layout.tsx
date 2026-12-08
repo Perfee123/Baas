@@ -115,6 +115,18 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     const inAuthGroup = segs[0] === '(auth)';
     const authScreen = segs[1];
     const isPublicLegalRoute = segs[0] === 'legal';
+    const isWorkerOnlyRoute =
+      segs[0] === '(worker)' || segs[0] === 'manage-portfolio' || segs[0] === 'create-quotation';
+    const isCustomerOnlyRoute =
+      segs[0] === '(tabs)' ||
+      segs[0] === 'search' ||
+      segs[0] === 'worker' ||
+      segs[0] === 'promo' ||
+      segs[0] === 'post-gig' ||
+      segs[0] === 'book-service' ||
+      segs[0] === 'checkout' ||
+      segs[0] === 'account-security' ||
+      segs[0] === 'add-card';
 
     let target: string | null = null;
 
@@ -137,6 +149,10 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
       }
     } else if (inAuthGroup && (isWorkerReady || (authScreen !== 'about-you' && authScreen !== 'choose-role'))) {
       target = isWorkerReady ? '/(worker)' : '/(tabs)';
+    } else if (isFullyOnboarded && isWorkerOnlyRoute) {
+      target = '/(tabs)';
+    } else if (isWorkerReady && isCustomerOnlyRoute) {
+      target = '/(worker)';
     }
 
     if (target) {
@@ -148,7 +164,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     } else {
       lastRedirectRef.current = null;
     }
-  }, [isAuthSettled, isCustomer, isNavigationReady, isSignedIn, isWorker, isWorkerReady, profile, router, segsKey]);
+  }, [isAuthSettled, isCustomer, isFullyOnboarded, isNavigationReady, isSignedIn, isWorker, isWorkerReady, profile, router, segsKey]);
 
   if (isLoading || isProfileLoading) {
     if (isOffline) {
@@ -203,14 +219,6 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
         <Stack.Screen
-          name="worker-portfolio"
-          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
-        />
-        <Stack.Screen
-          name="worker-reviews"
-          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
-        />
-        <Stack.Screen
           name="promo/[id]"
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
         />
@@ -237,12 +245,32 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
       </Stack.Protected>
       <Stack.Protected guard={isWorkerReady}>
         <Stack.Screen name="(worker)" options={{ animation: 'fade' }} />
+        <Stack.Screen
+          name="manage-portfolio"
+          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
+        />
+        <Stack.Screen
+          name="create-quotation"
+          options={{ headerShown: false, animation: 'slide_from_bottom', animationDuration: 170 }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={isFullyOnboarded || isWorkerReady}>
+        <Stack.Screen
+          name="worker-portfolio"
+          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
+        />
+        <Stack.Screen
+          name="worker-reviews"
+          options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}
+        />
         <Stack.Screen name="change-password"
           options={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }} />
         <Stack.Screen name="booking-detail" />
         <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="job-completion"
+          options={{ headerShown: false, animation: 'slide_from_bottom', animationDuration: 170 }} />
+        <Stack.Screen name="job-timer"
+          options={{ headerShown: false, animation: 'slide_from_bottom', animationDuration: 170 }} />
       </Stack.Protected>
       <Stack.Screen
         name="(auth)"

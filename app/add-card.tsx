@@ -14,7 +14,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -208,33 +207,21 @@ export default function AddCardScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           {/* Live Card Preview */}
-          <Animated.View entering={FadeInDown.duration(220)} style={styles.previewWrap}>
-            <Svg
-              width="100%"
-              height="100%"
-              viewBox="0 0 340 206"
-              preserveAspectRatio="none"
-              style={StyleSheet.absoluteFill}>
-              <Defs>
-                <LinearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
-                  <Stop
-                    offset="0%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#0F172A' : '#172554'}
-                  />
-                  <Stop
-                    offset="55%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#1E293B' : '#1E40AF'}
-                  />
-                  <Stop
-                    offset="100%"
-                    stopColor={inferredBrand === 'Mastercard' ? '#334155' : '#2563EB'}
-                  />
-                </LinearGradient>
-              </Defs>
-              <Rect x="0" y="0" width="340" height="206" rx="20" fill="url(#cardGrad)" />
-              <Circle cx="308" cy="24" r="88" fill="rgba(255,255,255,0.07)" />
-              <Circle cx="32" cy="184" r="68" fill="rgba(255,255,255,0.05)" />
-            </Svg>
+          <Animated.View
+            entering={FadeInDown.duration(220)}
+            style={[
+              styles.previewWrap,
+              inferredBrand === 'Mastercard' ? styles.previewWrapMc : styles.previewWrapVisa,
+            ]}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.cardBgAccent,
+                inferredBrand === 'Mastercard' ? styles.cardBgAccentMc : styles.cardBgAccentVisa,
+              ]}
+            />
+            <View pointerEvents="none" style={styles.cardOrbTopRight} />
+            <View pointerEvents="none" style={styles.cardOrbBottomLeft} />
 
             <View style={styles.cardTopRow}>
               <View style={styles.chipBox}>
@@ -556,10 +543,50 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     shadowColor: '#0B1324',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 18,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  previewWrapVisa: {
+    backgroundColor: '#1E40AF',
+  },
+  previewWrapMc: {
+    backgroundColor: '#0F172A',
+  },
+  cardBgAccent: {
+    position: 'absolute',
+    top: -40,
+    right: -40,
+    width: '72%',
+    height: '130%',
+    borderRadius: 999,
+  },
+  cardBgAccentVisa: {
+    backgroundColor: '#2563EB',
+    opacity: 0.72,
+  },
+  cardBgAccentMc: {
+    backgroundColor: '#1E293B',
+    opacity: 0.85,
+  },
+  cardOrbTopRight: {
+    position: 'absolute',
+    top: -54,
+    right: -36,
+    width: 176,
+    height: 176,
+    borderRadius: 88,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  cardOrbBottomLeft: {
+    position: 'absolute',
+    bottom: -56,
+    left: -28,
+    width: 136,
+    height: 136,
+    borderRadius: 68,
+    backgroundColor: 'rgba(255,255,255,0.06)',
   },
   cardTopRow: {
     flexDirection: 'row',

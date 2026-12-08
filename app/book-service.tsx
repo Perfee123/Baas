@@ -20,13 +20,17 @@ import {
   ArrowRight,
   BadgeCheck,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   LocateFixed,
   MapPin,
+  MessageCircle,
+  MessageSquare,
   Minus,
+  Phone,
   Plus,
   Star,
   X,
@@ -47,7 +51,7 @@ import { backendErrorCode, isMissingBackendFeature } from '@/lib/backendErrors';
 import { createDirectBooking, findActiveWorkerBooking, getDirectBooking, parseBookingSchedule, uploadIssuePhoto } from '@/lib/directBookings';
 import { useWorkerHiringAvailability } from '@/components/marketplace/useWorkerHiringAvailability';
 import { supabase } from '@/lib/supabase';
-import type { DirectoryWorker as Worker } from '@/types/database';
+import type { ContactPreference, DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
 import { detectCurrentDeviceLocation } from '@/utils/locationHelper';
 import { formatLkr, sanitizeTextInput } from '@/utils/validation';
@@ -217,6 +221,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
 
   const [issueDescription, setIssueDescription] = useState('');
+  const [contactPreference, setContactPreference] = useState<ContactPreference>('in_app');
   const [photos, setPhotos] = useState<(ImagePicker.ImagePickerAsset & { id: string })[]>([]);
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -412,7 +417,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
     setSubmitting(true);
     try {
       const brief = sanitizeTextInput(issueDescription);
-      const signature = JSON.stringify([worker.id, brief, area, cleanAddr, appointment, photos.map((photo) => photo.id)]);
+      const signature = JSON.stringify([worker.id, brief, area, cleanAddr, appointment, contactPreference, photos.map((photo) => photo.id)]);
       if (submission.current?.signature !== signature) {
         submission.current = { signature, key: randomUUID(), uploaded: new Set() };
       }
@@ -432,6 +437,7 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
       const id = await createDirectBooking(client, {
         request_id: attempt.key, target_worker: worker.id, brief, approximate_area: area,
         exact_address: cleanAddr, appointment, issue_photos: issuePhotos,
+        contact_pref: contactPreference,
       });
       hapticSuccess();
       setConfirmedThreadId(id);
@@ -988,7 +994,68 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
             <StatusBanner message={photoError} />
           </View>
 
-          {/* 6. Service Details Card */}
+          {/* 6. Preferred Contact Method */}
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionTitle}>{t('preferredContactTitle')}</Text>
+            <View style={styles.contactPrefList}>
+              {(
+                [
+                  {
+                    key: 'in_app',
+                    label: t('contactInAppChat'),
+                    sub: t('directSharedDetails'),
+                    Icon: MessageSquare,
+                  },
+                  {
+                    key: 'phone',
+                    label: t('phoneCall'),
+                    sub: profile?.phone || '+94 77 ••• ••••',
+                    Icon: Phone,
+                  },
+                  {
+                    key: 'whatsapp',
+                    label: t('whatsapp'),
+                    sub: profile?.phone || '+94 77 ••• ••••',
+                    Icon: MessageCircle,
+                  },
+                ] as const
+              ).map((option) => {
+                const active = contactPreference === option.key;
+                const IconComp = option.Icon;
+                return (
+                  <Pressable
+                    key={option.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      hapticSelect();
+                      setContactPreference(option.key);
+                    }}
+                    style={[styles.contactPrefCard, active && styles.contactPrefCardActive]}>
+                    <View style={[styles.contactPrefIcon, active && styles.contactPrefIconActive]}>
+                      <IconComp
+                        size={17}
+                        color={active ? Colors.primary : Colors.textSecondary}
+                      />
+                    </View>
+                    <View style={styles.contactPrefCopy}>
+                      <Text style={[styles.contactPrefTitle, active && styles.contactPrefTitleActive]}>
+                        {option.label}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.contactPrefSub}>
+                        {option.sub}
+                      </Text>
+                    </View>
+                    <View style={[styles.contactPrefRadio, active && styles.contactPrefRadioActive]}>
+                      {active ? <Check size={12} color={Colors.textInverse} strokeWidth={3} /> : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 7. Service Details Card */}
           <View style={styles.serviceDetailsCard}>
             <View style={styles.sdHeader}>
               <Text style={styles.sdTitle}>{t('serviceDetailsTitle')}</Text>
@@ -1700,5 +1767,68 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  contactPrefList: {
+    gap: Spacing.xs,
+  },
+  contactPrefCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  contactPrefCardActive: {
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.surfaceTint,
+  },
+  contactPrefIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contactPrefIconActive: {
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  contactPrefCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  contactPrefTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  contactPrefTitleActive: {
+    color: Colors.primary,
+  },
+  contactPrefSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  contactPrefRadio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+  },
+  contactPrefRadioActive: {
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.primaryBright,
   },
 });

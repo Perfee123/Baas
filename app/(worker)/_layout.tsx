@@ -1,4 +1,4 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { useCallback } from 'react';
 import { ClipboardList, Home, Mail, User, Wallet } from 'lucide-react-native';
 import { FloatingTabBar } from '@/components/ui/FloatingTabBar';
@@ -12,7 +12,23 @@ import { WorkerApplicationContext } from '@/components/marketplace/WorkerRequest
 const WORKER_TAB_ICONS = { index: Home, jobs: ClipboardList, 'worker-chats': Mail, 'worker-earnings': Wallet, 'worker-profile': User };
 
 export default function WorkerLayout() {
-  const { sessionId } = useAuth();
+  const { isLoading, isProfileLoading, isSignedIn, profile, sessionId } = useAuth();
+
+  if (!isLoading && !isProfileLoading) {
+    if (!isSignedIn) {
+      return <Redirect href="/(auth)/login" />;
+    }
+    if (profile?.role !== 'worker') {
+      return <Redirect href="/(tabs)" />;
+    }
+    if (!profile.roleSelected) {
+      return <Redirect href="/(auth)/choose-role" />;
+    }
+    if (!profile.onboardingCompleted) {
+      return <Redirect href="/(auth)/about-you" />;
+    }
+  }
+
   return <ScopedWorkerLayout key={sessionId} />;
 }
 

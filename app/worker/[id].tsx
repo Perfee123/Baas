@@ -47,45 +47,7 @@ interface DisplayReview {
   dateLabel: string;
 }
 
-const FALLBACK_REVIEWS: DisplayReview[] = [
-  {
-    id: 'rev-1',
-    author: 'Amaya Perera',
-    rating: 5,
-    comment: 'Fixed the issue quickly and professionally. Transparent LKR pricing. Highly recommended!',
-    dateLabel: '2 days ago',
-  },
-  {
-    id: 'rev-2',
-    author: 'Kavinda Silva',
-    rating: 5,
-    comment: 'Arrived right on time, explained the repair clearly, and left the area spotless.',
-    dateLabel: 'Last week',
-  },
-  {
-    id: 'rev-3',
-    author: 'Nimali Fernando',
-    rating: 5,
-    comment: 'Very knowledgeable and polite. Tested every connection thoroughly before wrapping up.',
-    dateLabel: '2 weeks ago',
-  },
-  {
-    id: 'rev-4',
-    author: 'Roshan De Silva',
-    rating: 4,
-    comment: 'Solid workmanship and clear communication throughout the visit.',
-    dateLabel: '3 weeks ago',
-  },
-];
-
-const EXTRA_PORTFOLIO_URLS = [
-  'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800',
-  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=800',
-  'https://images.unsplash.com/photo-1504148455328-c376907d081c?w=800',
-  'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?w=800',
-  'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?w=800',
-  'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800',
-];
+const EMPTY_REVIEWS: DisplayReview[] = [];
 
 export default function WorkerDetailScreen() {
   const router = useRouter();
@@ -98,7 +60,7 @@ export default function WorkerDetailScreen() {
 
   const [bannerWidth, setBannerWidth] = useState(screenWidth);
   const [loadingReviews, setLoadingReviews] = useState(false);
-  const [reviews, setReviews] = useState<DisplayReview[]>(FALLBACK_REVIEWS);
+  const [reviews, setReviews] = useState<DisplayReview[]>(EMPTY_REVIEWS);
 
   useEffect(() => {
     setBannerWidth(screenWidth);
@@ -122,20 +84,20 @@ export default function WorkerDetailScreen() {
           setReviews(
             data.map((r, i) => ({
               id: r.id,
-              author: `Verified Customer #${i + 1}`,
+              author: `${t('directCustomer')} #${i + 1}`,
               rating: r.rating,
-              comment: r.comment || 'Great service and timely completion.',
-              dateLabel: new Date(r.created_at).toLocaleDateString('en-LK', {
+              comment: r.comment || t('ratedCompletedFallback'),
+              dateLabel: new Date(r.created_at).toLocaleDateString(`${language}-LK`, {
                 month: 'short',
                 day: 'numeric',
               }),
             }))
           );
         } else {
-          setReviews(FALLBACK_REVIEWS);
+          setReviews(EMPTY_REVIEWS);
         }
       } catch {
-        if (active) setReviews(FALLBACK_REVIEWS);
+        if (active) setReviews(EMPTY_REVIEWS);
       } finally {
         if (active) setLoadingReviews(false);
       }
@@ -144,7 +106,7 @@ export default function WorkerDetailScreen() {
     return () => {
       active = false;
     };
-  }, [worker]);
+  }, [language, t, worker]);
 
   if (isResolving) {
     return (
@@ -175,10 +137,10 @@ export default function WorkerDetailScreen() {
     language
   );
 
-  const allPortfolioItems = Array.from(
-    new Set([...(worker.portfolio_urls ?? []), ...EXTRA_PORTFOLIO_URLS])
-  ).slice(0, 6);
-  const previewPortfolio = allPortfolioItems.slice(0, 3);
+  const rawItems = worker.portfolio_items && worker.portfolio_items.length > 0
+    ? worker.portfolio_items.filter((item) => Boolean(item?.url))
+    : (worker.portfolio_urls ?? []).filter(Boolean).map((url) => ({ url, title: '', description: '' }));
+  const previewPortfolio = rawItems.slice(0, 3);
   const visibleReviews = reviews.slice(0, 2);
 
   const bannerHeight = insets.top + 132;
@@ -391,6 +353,15 @@ export default function WorkerDetailScreen() {
                 <Text style={styles.areaPillText}>{worker.location_area}</Text>
               </View>
             </View>
+            {worker.work_places && worker.work_places.length > 0 ? (
+              <View style={styles.workPlacesRow}>
+                {worker.work_places.map((place) => (
+                  <View key={place} style={styles.workPlaceTag}>
+                    <Text style={styles.workPlaceTagText}>{place}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <HomeMap
               address={`${worker.location_area} • ${t('coversUpTo10Km')}`}
               latitude={COLOMBO_REGION.latitude + (Number(worker.distance_km) % 3) * 0.008}
@@ -404,9 +375,30 @@ export default function WorkerDetailScreen() {
             <Text style={styles.sectionTitle}>{t('availableHours')}</Text>
             <View style={styles.scheduleCard}>
               {[
-                { day: t('monToFri'), hours: '06:00 AM – 10:00 PM' },
-                { day: t('saturdayLabel'), hours: '06:00 AM – 10:00 PM' },
-                { day: t('sundayLabel'), hours: '06:00 AM – 10:00 PM' },
+                {
+                  day: t('monToFri'),
+                  hours: worker.working_hours?.monFri
+                    ? worker.working_hours.monFri.enabled
+                      ? `${worker.working_hours.monFri.start} – ${worker.working_hours.monFri.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
+                {
+                  day: t('saturdayLabel'),
+                  hours: worker.working_hours?.saturday
+                    ? worker.working_hours.saturday.enabled
+                      ? `${worker.working_hours.saturday.start} – ${worker.working_hours.saturday.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
+                {
+                  day: t('sundayLabel'),
+                  hours: worker.working_hours?.sunday
+                    ? worker.working_hours.sunday.enabled
+                      ? `${worker.working_hours.sunday.start} – ${worker.working_hours.sunday.end}`
+                      : t('workerDayOff')
+                    : '06:00 AM – 10:00 PM',
+                },
               ].map((row, idx) => (
                 <View
                   key={row.day}
@@ -425,59 +417,82 @@ export default function WorkerDetailScreen() {
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>{t('pastWork')}</Text>
-              <Pressable
-                onPress={() => openPortfolio()}
-                style={styles.seeAllAction}
-                hitSlop={8}>
-                <Text style={styles.viewAllLink}>
-                  {t('seeAll')} ({allPortfolioItems.length})
-                </Text>
-                <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
-              </Pressable>
+              {rawItems.length > 0 ? (
+                <Pressable
+                  onPress={() => openPortfolio()}
+                  style={styles.seeAllAction}
+                  hitSlop={8}>
+                  <Text style={styles.viewAllLink}>
+                    {t('seeAll')} ({rawItems.length})
+                  </Text>
+                  <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
+                </Pressable>
+              ) : null}
             </View>
-            <View style={styles.portfolioGrid}>
-              {previewPortfolio.map((url, idx) => {
-                const extraCount = allPortfolioItems.length - 3;
-                const isLastWithMore = idx === 2 && extraCount > 0;
-                return (
-                  <Pressable
-                    key={`${url}-${idx}`}
-                    onPress={() => openPortfolio(idx)}
-                    style={styles.portfolioTile}>
-                    <Image
-                      source={{ uri: url }}
-                      style={styles.portfolioImg}
-                      contentFit="cover"
-                      transition={150}
-                    />
-                    {isLastWithMore ? (
-                      <View style={styles.portfolioMoreOverlay}>
-                        <Text style={styles.portfolioMoreText}>+{extraCount}</Text>
-                      </View>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
+            {previewPortfolio.length === 0 ? (
+              <View style={styles.emptySectionCard}>
+                <Text style={styles.emptySectionTitle}>{t('portfolioEmptyTitle')}</Text>
+                <Text style={styles.emptySectionSub}>{t('portfolioEmptySub')}</Text>
+              </View>
+            ) : (
+              <View style={styles.portfolioGrid}>
+                {previewPortfolio.map((item, idx) => {
+                  const extraCount = rawItems.length - 3;
+                  const isLastWithMore = idx === 2 && extraCount > 0;
+                  return (
+                    <Pressable
+                      key={`${item.url}-${idx}`}
+                      onPress={() => openPortfolio(idx)}
+                      style={styles.portfolioTile}>
+                      <Image
+                        source={{ uri: item.url }}
+                        style={styles.portfolioImg}
+                        contentFit="cover"
+                        transition={150}
+                      />
+                      {item.description || item.title ? (
+                        <View style={styles.portfolioCaptionOverlay}>
+                          <Text numberOfLines={2} style={styles.portfolioCaptionText}>
+                            {item.title || item.description}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {isLastWithMore ? (
+                        <View style={styles.portfolioMoreOverlay}>
+                          <Text style={styles.portfolioMoreText}>+{extraCount}</Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </View>
 
           {/* Recent Reviews (Routes to dedicated Reviews & Ratings screen) */}
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>{t('ratingsAndReviews')}</Text>
-              <Pressable
-                onPress={openReviews}
-                style={styles.seeAllAction}
-                hitSlop={8}>
-                <Text style={styles.viewAllLink}>
-                  {t('seeAll')} ({reviews.length})
-                </Text>
-                <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
-              </Pressable>
+              {reviews.length > 0 ? (
+                <Pressable
+                  onPress={openReviews}
+                  style={styles.seeAllAction}
+                  hitSlop={8}>
+                  <Text style={styles.viewAllLink}>
+                    {t('seeAll')} ({reviews.length})
+                  </Text>
+                  <ChevronRight size={15} color={Colors.primaryBright} strokeWidth={2.3} />
+                </Pressable>
+              ) : null}
             </View>
 
             {loadingReviews ? (
               <ProfileSkeleton />
+            ) : visibleReviews.length === 0 ? (
+              <View style={styles.emptySectionCard}>
+                <Text style={styles.emptySectionTitle}>{t('reviewsEmptyTitle')}</Text>
+                <Text style={styles.emptySectionSub}>{t('reviewsEmptySub')}</Text>
+              </View>
             ) : (
               <View style={styles.reviewsList}>
                 {visibleReviews.map((rev) => (
@@ -765,6 +780,24 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: Colors.primary,
   },
+  workPlacesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  workPlaceTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  workPlaceTagText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 11.5,
+    color: Colors.textSecondary,
+  },
   scheduleCard: {
     borderRadius: 16,
     borderWidth: 1,
@@ -824,6 +857,40 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fonts.headingBold,
     fontSize: 18,
     color: Colors.textInverse,
+  },
+  portfolioCaptionOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    backgroundColor: 'rgba(11, 19, 36, 0.62)',
+  },
+  portfolioCaptionText: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 10,
+    color: Colors.textInverse,
+    lineHeight: 13,
+  },
+  emptySectionCard: {
+    padding: Spacing.lg,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    gap: 3,
+  },
+  emptySectionTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: Typography.sizes.callout,
+    color: Colors.textPrimary,
+  },
+  emptySectionSub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+    lineHeight: 18,
   },
   reviewsList: {
     gap: Spacing.sm,

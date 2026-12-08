@@ -177,29 +177,71 @@ function BottomSheetOverlayContent({
   const rootHeightRef = useRef(0);
   const baseHeightRef = useRef(0);
   const keyboardHeightRef = useRef(0);
+  const exitFiredRef = useRef(false);
   const [androidKeyboardLift, setAndroidKeyboardLift] = useState(0);
+
+  // Freeze last visible content while animating out so parent state resets (e.g. setOffersGig(null))
+  // don't collapse or flash empty-state layouts mid-dismissal.
+  const frozenRef = useRef({
+    children,
+    variant,
+    maxHeight,
+    sheetStyle,
+    backdropColor,
+    avoidKeyboard,
+    bottomInsetPadding,
+  });
+  if (visible) {
+    frozenRef.current = {
+      children,
+      variant,
+      maxHeight,
+      sheetStyle,
+      backdropColor,
+      avoidKeyboard,
+      bottomInsetPadding,
+    };
+  }
+  const active = frozenRef.current;
+  const activeVariant = useSharedValue<'sheet' | 'center' | 'fullscreen'>(active.variant);
+
+  useEffect(() => {
+    activeVariant.value = active.variant;
+  }, [active.variant, activeVariant]);
+
+  const fireExitedOnce = useCallback(() => {
+    if (exitFiredRef.current) return;
+    exitFiredRef.current = true;
+    onExited();
+  }, [onExited]);
 
   useEffect(() => {
     if (visible) {
+      exitFiredRef.current = false;
       progress.value = withTiming(1, {
-        duration: 155,
+        duration: 140,
         easing: Easing.out(Easing.cubic),
       });
-    } else {
-      progress.value = withTiming(
-        0,
-        {
-          duration: 120,
-          easing: Easing.in(Easing.cubic),
-        },
-        (finished) => {
-          if (finished) {
-            runOnJS(onExited)();
-          }
-        }
-      );
+      return;
     }
-  }, [onExited, progress, visible]);
+
+    progress.value = withTiming(
+      0,
+      {
+        duration: 85,
+        easing: Easing.out(Easing.cubic),
+      },
+      (finished) => {
+        if (finished) {
+          runOnJS(fireExitedOnce)();
+        }
+      }
+    );
+
+    // Guarantee cleanup on Android Fabric even if animation completion skips JS callback
+    const timer = setTimeout(fireExitedOnce, 105);
+    return () => clearTimeout(timer);
+  }, [fireExitedOnce, progress, visible]);
 
   useEffect(() => {
     if (!avoidKeyboard || Platform.OS !== 'android') {
@@ -244,30 +286,32 @@ function BottomSheetOverlayContent({
   }));
 
   const sheetAnimStyle = useAnimatedStyle(() => {
-    if (variant === 'center') {
+    if (activeVariant.value === 'center') {
       return {
         opacity: progress.value,
-        transform: [{ scale: interpolate(progress.value, [0, 1], [0.94, 1]) }],
+        transform: [{ scale: interpolate(progress.value, [0, 1], [0.95, 1]) }],
       };
     }
-    if (variant === 'fullscreen') {
+    if (activeVariant.value === 'fullscreen') {
       return {
         opacity: progress.value,
       };
     }
     return {
-      transform: [{ translateY: interpolate(progress.value, [0, 1], [360, 0]) }],
+      opacity: interpolate(progress.value, [0, 0.4, 1], [0, 0.9, 1]),
+      transform: [{ translateY: interpolate(progress.value, [0, 1], [190, 0]) }],
     };
   });
 
   const body = (
     <View
       onLayout={handleLayout}
+      pointerEvents={visible ? 'auto' : 'none'}
       style={[
         styles.overlayRoot,
-        variant === 'center'
+        active.variant === 'center'
           ? styles.alignCenter
-          : variant === 'fullscreen'
+          : active.variant === 'fullscreen'
             ? styles.alignFullscreen
             : styles.alignBottom,
         androidKeyboardLift > 0 && { paddingBottom: androidKeyboardLift },
@@ -275,16 +319,16 @@ function BottomSheetOverlayContent({
       <Animated.View
         style={[
           StyleSheet.absoluteFillObject,
-          { backgroundColor: backdropColor },
+          { backgroundColor: active.backdropColor },
           backdropStyle,
         ]}>
         <Pressable
           style={StyleSheet.absoluteFillObject}
-          onPress={closeOnBackdropPress ? onClose : undefined}
+          onPress={closeOnBackdropPress && visible ? onClose : undefined}
         />
       </Animated.View>
 
-      {variant === 'center' ? (
+      {active.variant === 'center' ? (
         <Animated.View
           style={[
             styles.centerWrapper,
@@ -293,32 +337,32 @@ function BottomSheetOverlayContent({
               paddingBottom: Math.max(24, insets.bottom),
             },
             sheetAnimStyle,
-            sheetStyle,
+            active.sheetStyle,
           ]}>
-          {children}
+          {active.children}
         </Animated.View>
-      ) : variant === 'fullscreen' ? (
-        <Animated.View style={[styles.fullscreenWrapper, sheetAnimStyle, sheetStyle]}>
-          {children}
+      ) : active.variant === 'fullscreen' ? (
+        <Animated.View style={[styles.fullscreenWrapper, sheetAnimStyle, active.sheetStyle]}>
+          {active.children}
         </Animated.View>
       ) : (
         <Animated.View
           style={[
             styles.sheet,
             {
-              maxHeight,
-              paddingBottom: Math.max(24, insets.bottom + bottomInsetPadding),
+              maxHeight: active.maxHeight,
+              paddingBottom: Math.max(24, insets.bottom + active.bottomInsetPadding),
             },
             sheetAnimStyle,
-            sheetStyle,
+            active.sheetStyle,
           ]}>
-          {children}
+          {active.children}
         </Animated.View>
       )}
     </View>
   );
 
-  if (avoidKeyboard && Platform.OS === 'ios') {
+  if (active.avoidKeyboard && Platform.OS === 'ios') {
     return (
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         {body}

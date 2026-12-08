@@ -29,6 +29,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Clock3,
   CreditCard,
   Download,
   Info,
@@ -950,9 +951,19 @@ export default function CheckoutScreen() {
 
       {/* Cash on Completion Info Dropup */}
       <BottomSheetModal visible={cashInfoOpen} onClose={() => setCashInfoOpen(false)}>
+        <View style={styles.dragHandle} />
         <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>{t('cashInfoTitle')}</Text>
+          <View style={styles.sheetHeaderLeft}>
+            <View style={styles.sheetHeaderIcon}>
+              <Banknote size={17} color={Colors.secondary} />
+            </View>
+            <Text numberOfLines={1} style={styles.sheetTitle}>
+              {t('cashInfoTitle')}
+            </Text>
+          </View>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('close')}
             onPress={() => setCashInfoOpen(false)}
             style={styles.sheetCloseBtn}
             hitSlop={8}>
@@ -962,21 +973,38 @@ export default function CheckoutScreen() {
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
           <View style={styles.sheetRuleCard}>
-            <Text style={styles.sheetRuleTitle}>{t('cashInfoRule1Title')}</Text>
-            <Text style={styles.sheetRuleBody}>{t('cashInfoRule1Body')}</Text>
+            <View style={styles.sheetRuleBadge}>
+              <Clock3 size={15} color={Colors.primary} />
+            </View>
+            <View style={styles.sheetRuleCopy}>
+              <Text style={styles.sheetRuleTitle}>{t('cashInfoRule1Title')}</Text>
+              <Text style={styles.sheetRuleBody}>{t('cashInfoRule1Body')}</Text>
+            </View>
           </View>
 
           <View style={styles.sheetRuleCard}>
-            <Text style={styles.sheetRuleTitle}>{t('cashInfoRule2Title')}</Text>
-            <Text style={styles.sheetRuleBody}>{t('cashInfoRule2Body')}</Text>
+            <View style={[styles.sheetRuleBadge, { backgroundColor: Colors.secondarySoft, borderColor: Colors.secondaryBorder }]}>
+              <CheckCircle2 size={15} color={Colors.secondary} />
+            </View>
+            <View style={styles.sheetRuleCopy}>
+              <Text style={styles.sheetRuleTitle}>{t('cashInfoRule2Title')}</Text>
+              <Text style={styles.sheetRuleBody}>{t('cashInfoRule2Body')}</Text>
+            </View>
           </View>
 
           <View style={styles.sheetRuleCard}>
-            <Text style={styles.sheetRuleTitle}>{t('cashInfoRule3Title')}</Text>
-            <Text style={styles.sheetRuleBody}>{t('cashInfoRule3Body')}</Text>
+            <View style={[styles.sheetRuleBadge, { backgroundColor: Colors.successBg, borderColor: Colors.successBorder }]}>
+              <ShieldCheck size={15} color={Colors.success} />
+            </View>
+            <View style={styles.sheetRuleCopy}>
+              <Text style={styles.sheetRuleTitle}>{t('cashInfoRule3Title')}</Text>
+              <Text style={styles.sheetRuleBody}>{t('cashInfoRule3Body')}</Text>
+            </View>
           </View>
 
-          <Button label={t('close')} onPress={() => setCashInfoOpen(false)} />
+          <View style={styles.sheetFooterBtn}>
+            <Button label={t('close')} onPress={() => setCashInfoOpen(false)} />
+          </View>
         </ScrollView>
       </BottomSheetModal>
     </View>
@@ -1555,42 +1583,93 @@ const styles = StyleSheet.create({
     color: Colors.secondary,
     textAlign: 'center',
   },
+  dragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.borderInput,
+    alignSelf: 'center',
+    marginTop: Spacing.sm,
+    marginBottom: Spacing.xs,
+  },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.md,
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
+  },
+  sheetHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    flex: 1,
+    minWidth: 0,
+  },
+  sheetHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.secondarySoft,
+    borderWidth: 1,
+    borderColor: Colors.secondaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   sheetTitle: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.h3,
     color: Colors.textPrimary,
+    flexShrink: 1,
   },
   sheetCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   sheetBody: {
-    padding: Spacing.xl,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.md,
     gap: Spacing.md,
   },
   sheetRuleCard: {
-    padding: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+    padding: Spacing.md,
     borderRadius: 16,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    gap: 4,
+  },
+  sheetRuleBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    marginTop: 1,
+  },
+  sheetRuleCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
   },
   sheetRuleTitle: {
     fontFamily: Typography.fonts.headingSemiBold,
@@ -1602,5 +1681,8 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
     lineHeight: 19,
+  },
+  sheetFooterBtn: {
+    marginTop: Spacing.xs,
   },
 });

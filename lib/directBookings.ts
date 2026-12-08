@@ -2,14 +2,15 @@ import { toByteArray } from 'base64-js';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import type { TranslationKey } from '@/constants/translations';
+import { isMissingBackendFeature } from '@/lib/backendErrors';
 import type { createClerkSupabaseClient } from '@/lib/supabase';
 import type {
-  BookingQuotation, DirectBookingAction, DirectBookingPayment, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message,
+  BookingQuotation, DirectBookingAction, DirectBookingParticipant, DirectBookingPayment, DirectBookingSnapshot, DirectBookingStatus, DirectBookingSummary, Message,
   SimulatedPaymentOutcome, SimulatedPaymentStage, SimulatedPaymentTransaction,
 } from '@/types/database';
 
 export type BookingClient = ReturnType<typeof createClerkSupabaseClient>;
-export type BookingList = 'active' | 'closed' | 'completed' | 'cancelled' | 'incoming' | 'all';
+export type BookingList = 'active' | 'closed' | 'completed' | 'cancelled' | 'rejected' | 'incoming' | 'all';
 export type BookingPayload = Record<string, string | number | null>;
 export type BookingMessage = Pick<Message, 'id' | 'sender_role' | 'body' | 'created_at'>;
 type BookingPaymentPreview = { stage: SimulatedPaymentStage; version: number; amount: number };
@@ -17,6 +18,7 @@ export type DirectBookingListItem = DirectBookingSummary & {
   worker_id: string | null;
   category_id?: string;
   customer_id?: string;
+  participant?: DirectBookingParticipant;
   messages?: Pick<Message, 'body' | 'created_at'>[];
   booking_quotations?: Pick<BookingQuotation, 'total_lkr' | 'decision' | 'proposed_schedule' | 'deposit_minor_units'>[];
 };
@@ -95,8 +97,18 @@ export async function createDirectBooking(client: BookingClient, input: {
   exact_address: string;
   appointment: string | null;
   issue_photos: string[];
+  contact_pref?: 'in_app' | 'phone' | 'whatsapp';
 }) {
-  const { data, error } = await client.rpc('create_direct_booking', input).retry(false);
+  const { contact_pref, ...coreInput } = input;
+  let { data, error } = await client.rpc('create_direct_booking', {
+    ...coreInput,
+    contact_pref: contact_pref ?? 'in_app',
+  }).retry(false);
+  if (error && (error.code === 'PGRST202' || String(error.message ?? '').includes('contact_pref'))) {
+    const fallback = await client.rpc('create_direct_booking', coreInput).retry(false);
+    data = fallback.data;
+    error = fallback.error;
+  }
   if (error || typeof data !== 'string' || !isBookingId(data)) throw error ?? new Error('Booking was not returned');
   return data;
 }
@@ -132,13 +144,33 @@ export async function listDirectBookings(
   if (list === 'closed') query = query.in('status', closedStatuses);
   if (list === 'completed') query = query.eq('status', 'completed');
   if (list === 'cancelled') query = query.in('status', ['cancelled', 'rejected']);
+  if (list === 'rejected') query = query.in('status', ['rejected', 'cancelled']);
   if (list === 'incoming') query = query.eq('status', 'discussing').is('worker_accepted_at', null);
 
   const { data, error } = await query.order('updated_at', { ascending: false })
     .order('id', { ascending: false }).limit(limit + 1)
     .overrideTypes<DirectBookingListItem[], { merge: false }>();
   if (error) throw error;
-  return { bookings: data.slice(0, limit), hasMore: data.length > limit };
+  const page = data.slice(0, limit);
+  if (page.length > 0 && (presentation === 'chat' || Boolean(workerId))) {
+    try {
+      const { data: participants, error: pError } = await client
+        .rpc('get_chat_participants', { job_ids: page.map((item) => item.id) })
+        .retry(false);
+      if (!pError && Array.isArray(participants)) {
+        const byJob = new Map(
+          (participants as DirectBookingParticipant[]).map((p) => [p.job_id, p])
+        );
+        return {
+          bookings: page.map((b) => ({ ...b, participant: byJob.get(b.id) })),
+          hasMore: data.length > limit,
+        };
+      }
+    } catch {
+      // Fall back cleanly if get_chat_participants migration hasn't been applied yet.
+    }
+  }
+  return { bookings: page, hasMore: data.length > limit };
 }
 
 export async function getDirectBooking(client: BookingClient, id: string) {
@@ -190,6 +222,41 @@ export async function actOnBooking(client: BookingClient, id: string, mutationId
     booking: id, mutation_id: mutationId, action, payload,
   }).retry(false);
   if (error || typeof data !== 'string' || !isBookingId(data)) throw error ?? new Error('Booking action was not confirmed');
+}
+
+export async function submitBookingIssueReport(
+  client: BookingClient,
+  id: string,
+  mutationId: string,
+  reason: string,
+  details: string,
+) {
+  const cleanReason = reason.trim();
+  const cleanDetails = details.trim();
+  if (!cleanDetails) throw new Error('Issue details are required');
+
+  const content = cleanReason
+    ? `[Issue Reported] (${cleanReason}) ${cleanDetails}`
+    : `[Issue Reported] ${cleanDetails}`;
+
+  await actOnBooking(client, id, mutationId, 'send_message', { content });
+
+  // Also record in structured issue_reports when deployed on the backend.
+  try {
+    const { error } = await client
+      .rpc('submit_issue_report', {
+        booking: id,
+        report_reason: cleanReason || 'Issue reported',
+        report_details: cleanDetails,
+      })
+      .retry(false);
+    if (error && !isMissingBackendFeature(error)) {
+      throw error;
+    }
+  } catch {
+    // Do not fail user report if structured escalation RPC isn't available yet;
+    // the [Issue Reported] message is already stored for admins in the thread.
+  }
 }
 
 export async function simulateBookingPayment(

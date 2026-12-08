@@ -38,7 +38,6 @@ import {
   X,
 } from 'lucide-react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import {
@@ -125,12 +124,14 @@ function HappeningNowCard({
             <Animated.View style={[styles.liveBeaconRing, beaconRingStyle]} />
             <View style={styles.liveBeaconCore} />
           </View>
-          <Text style={styles.liveEyebrow}>{eyebrowLabel}</Text>
+          <Text numberOfLines={1} style={styles.liveEyebrow}>
+            {eyebrowLabel}
+          </Text>
         </View>
 
         <View style={styles.liveHeaderRight}>
           <View style={[styles.inProgressPill, isPaid && styles.paidPill]}>
-            <Text style={styles.inProgressText}>
+            <Text numberOfLines={1} style={styles.inProgressText}>
               {isPaid ? paidLiveLabel : inProgressLabel}
             </Text>
           </View>
@@ -158,24 +159,28 @@ function HappeningNowCard({
               <Text numberOfLines={1} style={styles.liveRole}>
                 {thread.workerName} • {thread.workerRole}
               </Text>
-              <BadgeCheck size={13} color={Colors.primaryBright} />
+              <BadgeCheck size={13} color={Colors.primaryBright} style={styles.liveVerifiedIcon} />
             </View>
           </View>
 
           <View style={styles.livePriceBadge}>
-            <Text style={styles.livePriceText}>{formatLkr(estTotal)}</Text>
+            <Text numberOfLines={1} style={styles.livePriceText}>
+              {formatLkr(estTotal)}
+            </Text>
           </View>
         </View>
 
         <View style={styles.etaBox}>
-          <Clock size={14} color={Colors.success} />
+          <Clock size={14} color={Colors.success} style={styles.etaIcon} />
           <Text numberOfLines={1} style={styles.etaText}>
             {thread.etaText}
           </Text>
           <View style={styles.liveInvoiceHint}>
-            <FileText size={12} color={Colors.primary} />
-            <Text style={styles.liveInvoiceHintText}>{gigAndInvoiceLabel}</Text>
-            <ChevronRight size={13} color={Colors.primary} />
+            <FileText size={12} color={Colors.primary} style={styles.etaIcon} />
+            <Text numberOfLines={1} style={styles.liveInvoiceHintText}>
+              {gigAndInvoiceLabel}
+            </Text>
+            <ChevronRight size={13} color={Colors.primary} style={styles.etaIcon} />
           </View>
         </View>
       </View>
@@ -190,8 +195,7 @@ export default function ChatsScreen() {
   const { language, t } = useLanguage();
   const { threads, jobs } = useAppState();
 
-  const [segment, setSegment] = useState<'active' | 'completed'>('active');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [segment, setSegment] = useState<'all' | 'active' | 'completed'>('all');
   const [query, setQuery] = useState('');
   const [selectedLiveThread, setSelectedLiveThread] = useState<ChatThreadItem | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -201,7 +205,6 @@ export default function ChatsScreen() {
   useFocusEffect(
     useCallback(() => {
       return () => {
-        setSearchOpen(false);
         setQuery('');
         setSelectedLiveThread(null);
       };
@@ -211,7 +214,7 @@ export default function ChatsScreen() {
   const visibleThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
     return threads.filter((item) => {
-      if (item.status !== segment) return false;
+      if (segment !== 'all' && item.status !== segment) return false;
       if (!q) return true;
       return (
         item.workerName.toLowerCase().includes(q) ||
@@ -279,11 +282,6 @@ export default function ChatsScreen() {
             : t('paymentPending'),
     };
   }, [selectedJob, selectedLiveThread, t]);
-
-  const closeSearch = () => {
-    setQuery('');
-    setSearchOpen(false);
-  };
 
   const openFullScreenChat = (threadId: string) => {
     setSelectedLiveThread(null);
@@ -384,56 +382,53 @@ export default function ChatsScreen() {
         showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <Text style={styles.heading}>{t('chatsTitle')}</Text>
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              setSearchOpen(true);
-            }}
-            disabled={searchOpen}
-            style={[styles.searchBtn, searchOpen && styles.searchBtnHidden]}
-            hitSlop={8}>
-            <Search size={18} color={Colors.textPrimary} strokeWidth={2} />
-          </Pressable>
         </View>
 
-        {searchOpen ? (
-          <View style={styles.searchRowOuter}>
-            <View style={styles.searchInputWrap}>
-              <Search size={16} color={Colors.textSecondary} />
-              <TextInput
-                value={query}
-                onChangeText={setQuery}
-                placeholder={t('searchConversationsPlaceholder')}
-                placeholderTextColor={Colors.textMuted}
-                cursorColor={Colors.primaryBright}
-                selectionColor="rgba(37, 99, 235, 0.22)"
-                autoFocus
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-              {query.length > 0 ? (
-                <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                  <X size={15} color={Colors.textSecondary} />
-                </Pressable>
-              ) : null}
-            </View>
-            <Pressable onPress={closeSearch} hitSlop={8}>
-              <Text style={styles.cancelSearchText}>{t('cancel')}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        <View style={styles.segmentWrap}>
-          <SegmentedControl
-            value={segment}
-            onChange={setSegment}
-            options={[
-              { key: 'active', label: t('activeTab') },
-              { key: 'completed', label: t('completedTab') },
-            ]}
+        <View style={styles.searchPillBar}>
+          <Search size={17} color={Colors.textMuted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('searchConversationsPlaceholder')}
+            placeholderTextColor={Colors.textMuted}
+            cursorColor={Colors.primaryBright}
+            selectionColor="rgba(37, 99, 235, 0.22)"
+            returnKeyType="search"
+            style={styles.searchInput}
           />
+          {query.length > 0 ? (
+            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <X size={16} color={Colors.textSecondary} />
+            </Pressable>
+          ) : null}
         </View>
-        {segment === 'active' && liveThreads.length > 0 ? (
+
+        <View style={styles.filterPillsRow}>
+          {(['all', 'active', 'completed'] as const).map((key) => {
+            const activePill = segment === key;
+            const label =
+              key === 'all'
+                ? t('chatsAllFilter')
+                : key === 'active'
+                  ? t('activeTab')
+                  : t('completedTab');
+            return (
+              <Pressable
+                key={key}
+                onPress={() => {
+                  hapticLight();
+                  setSegment(key);
+                }}
+                style={[styles.inboxFilterPill, activePill && styles.inboxFilterPillActive]}>
+                <Text style={[styles.inboxFilterText, activePill && styles.inboxFilterTextActive]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {segment !== 'completed' && liveThreads.length > 0 ? (
           liveThreads.length > 1 ? (
             <ScrollView
               horizontal
@@ -447,16 +442,15 @@ export default function ChatsScreen() {
           )
         ) : null}
 
-        <Text style={styles.sectionTitle}>{t('messagesSection')}</Text>
         <DirectBookingList
-          list={segment === 'completed' ? 'closed' : 'active'}
+          list={segment === 'completed' ? 'completed' : segment === 'active' ? 'active' : 'all'}
           chat
           showEmpty={visibleThreads.length === 0}
           search={query}
         />
 
         {visibleThreads.length > 0 ? (
-          <View style={styles.threadList}>
+          <View style={styles.threadListFlat}>
             {visibleThreads.map((thread) => (
               <Pressable
                 key={thread.id}
@@ -465,7 +459,7 @@ export default function ChatsScreen() {
                   openFullScreenChat(thread.id);
                 }}
                 style={({ pressed }) => [
-                  styles.threadRow,
+                  styles.threadRowFlat,
                   pressed && styles.threadRowPressed,
                 ]}>
                 <View style={styles.threadAvatarWrap}>
@@ -487,6 +481,9 @@ export default function ChatsScreen() {
                     </Text>
                     <Text style={styles.threadTime}>{thread.lastTime}</Text>
                   </View>
+                  <Text numberOfLines={1} style={styles.threadRoleLine}>
+                    {thread.workerRole}
+                  </Text>
                   <View style={styles.threadBottomLine}>
                     <Text numberOfLines={1} style={styles.threadPreview}>
                       {thread.lastMessage}
@@ -770,13 +767,65 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   heading: {
     fontFamily: Typography.fonts.headingBold,
-    fontSize: 28,
+    fontSize: 30,
     color: Colors.textPrimary,
     letterSpacing: -0.7,
+  },
+  searchPillBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    height: 44,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceMuted,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  filterPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  inboxFilterPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceMuted,
+  },
+  inboxFilterPillActive: {
+    backgroundColor: Colors.primary,
+  },
+  inboxFilterText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12.5,
+    color: Colors.textSecondary,
+  },
+  inboxFilterTextActive: {
+    color: Colors.textInverse,
+  },
+  threadListFlat: {
+    marginHorizontal: -Spacing.xl,
+  },
+  threadRowFlat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: 14,
+    backgroundColor: Colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  threadRoleLine: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12,
+    color: Colors.primary,
+    marginBottom: 1,
   },
   searchBtn: {
     width: 40,
@@ -851,6 +900,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm + 2,
     backgroundColor: Colors.surfaceTint,
@@ -858,6 +908,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.accentBorder,
   },
   liveEyebrowRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -865,6 +917,7 @@ const styles = StyleSheet.create({
   liveBeaconSlot: {
     width: 14,
     height: 14,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -882,17 +935,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.success,
   },
   liveEyebrow: {
+    flexShrink: 1,
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
     letterSpacing: 0.7,
     color: Colors.primary,
   },
   liveHeaderRight: {
+    flexShrink: 0,
+    maxWidth: '48%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   inProgressPill: {
+    flexShrink: 1,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
@@ -918,6 +975,7 @@ const styles = StyleSheet.create({
   },
   liveAvatarWrap: {
     position: 'relative',
+    flexShrink: 0,
   },
   liveAvatar: {
     width: 48,
@@ -955,11 +1013,16 @@ const styles = StyleSheet.create({
   },
   liveRole: {
     flexShrink: 1,
+    minWidth: 0,
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.caption,
     color: Colors.textSecondary,
   },
+  liveVerifiedIcon: {
+    flexShrink: 0,
+  },
   livePriceBadge: {
+    flexShrink: 0,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.pill,
@@ -983,6 +1046,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
+  etaIcon: {
+    flexShrink: 0,
+  },
   etaText: {
     flex: 1,
     minWidth: 0,
@@ -991,6 +1057,8 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   liveInvoiceHint: {
+    flexShrink: 0,
+    maxWidth: '54%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
@@ -1002,6 +1070,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.accentBorder,
   },
   liveInvoiceHintText: {
+    flexShrink: 1,
     fontFamily: Typography.fonts.bodySemiBold,
     fontSize: 11,
     color: Colors.primary,

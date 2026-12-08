@@ -23,19 +23,20 @@ export function FloatingTabBar({ state, descriptors, navigation, icons, badges }
   );
 
   const trackWidth = useSharedValue(0);
+  const routeCount = useSharedValue(Math.max(visibleRoutes.length, 1));
   const activeIndex = useSharedValue(focusedVisibleIndex);
 
   useEffect(() => {
+    routeCount.value = Math.max(visibleRoutes.length, 1);
     activeIndex.value = withSpring(focusedVisibleIndex, {
       damping: 22,
       stiffness: 360,
       mass: 0.78,
     });
-  }, [activeIndex, focusedVisibleIndex]);
+  }, [activeIndex, focusedVisibleIndex, routeCount, visibleRoutes.length]);
 
   const activePillStyle = useAnimatedStyle(() => {
-    const count = Math.max(visibleRoutes.length, 1);
-    const slot = trackWidth.value / count;
+    const slot = trackWidth.value / routeCount.value;
     const width = Math.max(slot - 8, 44);
     return {
       width,

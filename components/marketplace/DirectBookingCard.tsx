@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ChevronRight, CreditCard, MapPin, MessageSquare, Tag } from 'lucide-react-native';
+import { CheckCircle2, ChevronRight, CreditCard, MapPin, MessageSquare, Star, Tag } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Colors, Spacing } from '@/constants/theme';
 import { getCategoryLabel } from '@/constants/translations';
@@ -10,20 +11,22 @@ import { hapticLight } from '@/utils/haptics';
 import { formatLkrMinorUnits } from '@/utils/validation';
 import { BookingProgressTracker, DIRECT_TRACKER_STAGES } from './BookingStageTracker';
 import { bookingCardStyles as card } from './bookingCardStyles';
+import { ReviewWorkerSheet } from './ReviewWorkerSheet';
 
 const trackerStage: Partial<Record<DirectBookingStatus, number>> = {
   confirmed: 1,
-  in_progress: 2,
-  awaiting_customer_confirmation: 2,
-  awaiting_balance: 2,
-  completed: 3,
+  in_progress: 3,
+  awaiting_customer_confirmation: 4,
+  awaiting_balance: 4,
+  completed: 4,
 };
 
-export function DirectBookingCard({ booking, worker, category, canPay }: {
+export function DirectBookingCard({ booking, worker, category, canPay, workerView = false }: {
   booking: DirectBookingListItem;
   worker?: DirectoryWorker;
   category?: ServiceCategory;
   canPay: boolean;
+  workerView?: boolean;
 }) {
   const router = useRouter();
   const { t, language } = useLanguage();
@@ -35,18 +38,34 @@ export function DirectBookingCard({ booking, worker, category, canPay }: {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo',
   }) : null;
   const categoryLabel = category ? getCategoryLabel(category.slug, category.name, language) : null;
+  const incomingPending = status === 'discussing' && !booking.worker_accepted_at;
   const active = status === 'confirmed' || status === 'in_progress';
   const cancelled = status === 'cancelled' || status === 'rejected';
-  const badgeLabel = active ? 'activeStatus' : bookingStatusLabel[status];
-  const [badgeBackground, badgeText] = active ? [Colors.successBg, Colors.success]
-    : cancelled ? [Colors.dangerBg, Colors.danger]
-      : status === 'completed' ? [Colors.surfaceMuted, Colors.textSecondary]
-        : status === 'disputed' ? [Colors.warningBg, Colors.warning]
-          : [Colors.surfaceTint, Colors.primaryBright];
+  const badgeLabel = incomingPending ? 'tabJobs' : active ? 'activeStatus' : bookingStatusLabel[status];
+  const [badgeBackground, badgeText] = incomingPending ? [Colors.warningBg, Colors.amber]
+    : active ? [Colors.successBg, Colors.success]
+      : cancelled ? [Colors.dangerBg, Colors.danger]
+        : status === 'completed' ? [Colors.surfaceMuted, Colors.textSecondary]
+          : status === 'disputed' ? [Colors.warningBg, Colors.warning]
+            : [Colors.surfaceTint, Colors.primaryBright];
   const paymentStage = canPay && quote?.decision === 'accepted' && quote.deposit_minor_units
     ? status === 'awaiting_deposit' ? 'deposit' : status === 'awaiting_balance' ? 'balance' : null
     : null;
   const details = { pathname: '/booking-detail', params: { requestId: id } } as const;
+  const partyName = workerView
+    ? (booking.participant?.customer_name || t('directCustomer'))
+    : (booking.request_worker_name || booking.participant?.worker_name || '');
+  const partyAvatar = workerView
+    ? booking.participant?.customer_avatar_url
+    : (worker?.avatar_url ?? booking.participant?.worker_avatar_url);
+  const partyVerified = workerView ? false : worker?.is_verified;
+
+  const canFinishFromCard = workerView && status === 'in_progress';
+  const canConfirmFromCard = status === 'awaiting_customer_confirmation';
+  const canRateFromCard =
+    !workerView && canPay && (status === 'completed' || status === 'awaiting_balance');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [ratedRating, setRatedRating] = useState<number | null>(null);
 
   return (
     <View style={card.jobCard}>
@@ -82,18 +101,18 @@ export function DirectBookingCard({ booking, worker, category, canPay }: {
         ) : null}
         <View style={styles.schedule}>
           {date ? <Text style={[card.postedTime, styles.rightText]}>{date}</Text> : null}
-          <Text numberOfLines={2} style={[card.proSub, styles.rightText]}>{booking.request_worker_name}</Text>
+          <Text numberOfLines={2} style={[card.proSub, styles.rightText]}>{partyName}</Text>
         </View>
       </View>
 
       {!cancelled && status !== 'disputed' ? (
         <BookingProgressTracker
-          workerName={booking.request_worker_name}
-          workerAvatar={worker?.avatar_url}
-          verified={worker?.is_verified}
+          workerName={partyName}
+          workerAvatar={partyAvatar}
+          verified={partyVerified}
           stages={DIRECT_TRACKER_STAGES}
           stageIndex={trackerStage[status] ?? 0}
-          stageTitleKey={bookingStatusLabel[status]}
+          stageTitleKey={incomingPending ? 'directWorkerPending' : bookingStatusLabel[status]}
         />
       ) : null}
 
@@ -109,6 +128,32 @@ export function DirectBookingCard({ booking, worker, category, canPay }: {
             <Text style={card.primaryFullBtnText}>{t('openChat')}</Text>
           </Pressable>
         ) : null}
+        {canFinishFromCard ? (
+          <Pressable
+            accessibilityRole="button"
+            style={[card.outlineFullBtn, { borderColor: Colors.successBorder, backgroundColor: Colors.successBg }]}
+            onPress={() => {
+              hapticLight();
+              router.push({ pathname: '/job-completion', params: { bookingId: id } });
+            }}>
+            <CheckCircle2 size={15} color={Colors.success} />
+            <Text style={[card.outlineFullBtnText, { color: Colors.success }]}>{t('markWorkAsDoneBtn')}</Text>
+          </Pressable>
+        ) : null}
+        {canConfirmFromCard ? (
+          <Pressable
+            accessibilityRole="button"
+            style={[card.outlineFullBtn, { borderColor: Colors.successBorder, backgroundColor: Colors.successBg }]}
+            onPress={() => {
+              hapticLight();
+              router.push({ pathname: '/job-completion', params: { bookingId: id } });
+            }}>
+            <CheckCircle2 size={15} color={Colors.success} />
+            <Text style={[card.outlineFullBtnText, { color: Colors.success }]}>
+              {workerView ? t('workerReviewCompletionBtn') : t('directConfirmWork')}
+            </Text>
+          </Pressable>
+        ) : null}
         {paymentStage ? (
           <Pressable accessibilityRole="button" style={card.outlineFullBtn}
             onPress={() => { hapticLight(); router.push({ ...details, params: { requestId: id, payment: paymentStage } }); }}>
@@ -116,13 +161,47 @@ export function DirectBookingCard({ booking, worker, category, canPay }: {
             <Text style={card.outlineFullBtnText}>{t('proceedToCheckout')}</Text>
           </Pressable>
         ) : null}
+        {canRateFromCard ? (
+          ratedRating ? (
+            <View style={[card.outlineFullBtn, { borderColor: '#FDE68A', backgroundColor: Colors.warningBg }]}>
+              <Star size={14} color={Colors.amber} fill={Colors.amber} />
+              <Text style={[card.outlineFullBtnText, { color: Colors.textPrimary }]}>
+                {t('ratedLabel')} ★ {ratedRating}
+              </Text>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              style={card.outlineFullBtn}
+              onPress={() => {
+                hapticLight();
+                setReviewOpen(true);
+              }}>
+              <Star size={15} color={Colors.amber} fill={Colors.amber} />
+              <Text style={card.outlineFullBtnText}>{t('tapToRateWorker')}</Text>
+            </Pressable>
+          )
+        ) : null}
       </View>
+
+      {canRateFromCard ? (
+        <ReviewWorkerSheet
+          visible={reviewOpen}
+          jobId={id}
+          workerName={partyName}
+          workerAvatar={partyAvatar}
+          workerRole={categoryLabel}
+          verified={Boolean(partyVerified)}
+          onClose={() => setReviewOpen(false)}
+          onSubmitted={(rev) => setRatedRating(rev.rating)}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  badge: { maxWidth: '48%' },
+  badge: { maxWidth: '50%', alignItems: 'center', justifyContent: 'center' },
   quote: { flexShrink: 1, marginRight: Spacing.sm },
   schedule: { flex: 1, alignItems: 'flex-end', gap: 2 },
   rightText: { textAlign: 'right' },

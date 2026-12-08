@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   Clock,
   Flag,
+  MapPinCheck,
   MessageSquare,
   Navigation,
   Wrench,
@@ -35,10 +36,11 @@ export const TRACKER_STAGES = [
 ] as const;
 
 export const DIRECT_TRACKER_STAGES = [
-  { key: 'requested', labelKey: 'directSent', Icon: ClipboardCheck },
-  TRACKER_STAGES[0],
-  TRACKER_STAGES[2],
-  TRACKER_STAGES[3],
+  { key: 'requested', labelKey: 'directSent' as const, Icon: ClipboardCheck },
+  { key: 'confirmed', labelKey: 'stageConfirmed' as const, Icon: CalendarCheck },
+  { key: 'arrived', labelKey: 'stageArrived' as const, Icon: MapPinCheck },
+  { key: 'in_progress', labelKey: 'stageInProgress' as const, Icon: Wrench },
+  { key: 'done', labelKey: 'stageDone' as const, Icon: Flag },
 ] as const;
 
 export function getTrackerInfo(job: CustomerJobItem, thread?: ChatThreadItem) {
@@ -234,7 +236,11 @@ export function BookingProgressTracker({
       </View>
 
       <View style={styles.stepperWrap}>
-        <View style={styles.stepperTrackBg}>
+        <View
+          style={[
+            styles.stepperTrackBg,
+            stages.length >= 5 && { left: '10%', right: '10%' },
+          ]}>
           <Animated.View style={[styles.stepperTrackFill, fillStyle]} />
         </View>
 
@@ -270,6 +276,7 @@ export function BookingProgressTracker({
                   numberOfLines={2}
                   style={[
                     styles.stepperLabel,
+                    stages.length >= 5 && { fontSize: 9.5 },
                     (isCompleted || isActive) && styles.stepperLabelActive,
                   ]}>
                   {t(stage.labelKey)}

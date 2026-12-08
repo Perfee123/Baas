@@ -39,6 +39,7 @@ import { formatLkr } from '@/utils/validation';
 
 import { DirectBookingChat } from '@/components/marketplace/DirectBookingChat';
 import { useAuth } from '@/context/AuthContext';
+import { isBookingId } from '@/lib/directBookings';
 
 const REPORT_REASONS = [
   'reportReasonBehavior',
@@ -50,7 +51,10 @@ const REPORT_REASONS = [
 export default function FullScreenChatPage() {
   const { id, direct } = useLocalSearchParams<{ id?: string; direct?: string }>();
   const { profile } = useAuth();
-  if (direct === '1' || profile?.role === 'worker') return <DirectBookingChat id={id ?? ''} />;
+  const normalizedId = Array.isArray(id) ? (id[0] ?? '') : (id ?? '');
+  if (direct === '1' || profile?.role === 'worker' || isBookingId(normalizedId)) {
+    return <DirectBookingChat id={normalizedId} />;
+  }
   return <DemoChatPage />;
 }
 
@@ -212,9 +216,41 @@ function DemoChatPage() {
 
   const handleSubmitReport = () => {
     hapticWarning();
+    if (thread) {
+      sendTextMessage(
+        thread.id,
+        `[Issue Reported] (${t(selectedReportReason as (typeof REPORT_REASONS)[number])})`
+      );
+    }
     setReportSubmitted(true);
     setReportMode(false);
   };
+
+  if (!thread) {
+    return (
+      <View style={[styles.root, { paddingTop: insets.top }]}>
+        <View style={styles.chatHeader}>
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/chats'))}
+            style={styles.headerBtn}
+            hitSlop={8}>
+            <ArrowLeft size={20} color={Colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.headerMeta}>
+            <Text numberOfLines={1} style={styles.headerName}>
+              {t('chatsTitle')}
+            </Text>
+          </View>
+          <View style={styles.headerBtn} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl }}>
+          <Text style={{ fontFamily: Typography.fonts.bodyMedium, fontSize: Typography.sizes.body, color: Colors.textSecondary, textAlign: 'center' }}>
+            {t('directUnavailable')}
+          </Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

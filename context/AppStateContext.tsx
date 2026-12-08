@@ -100,8 +100,24 @@ export interface ChatThreadItem {
   messages: ChatMessageItem[];
 }
 
+export interface GigOfferItem {
+  id: string;
+  gigId: string;
+  workerId: string;
+  workerName: string;
+  workerAvatar: string | null;
+  workerRating: number;
+  workerCategory: string;
+  quotedLkr: number;
+  etaLabel: string;
+  note: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
 const JOBS_STORAGE_KEY = 'baas.customerJobs.v3';
 const THREADS_STORAGE_KEY = 'baas.chatThreads.v3';
+const GIG_OFFERS_STORAGE_KEY = 'baas.gigOffers.v1';
 
 const INITIAL_JOBS: CustomerJobItem[] = [
   {
@@ -117,7 +133,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Kitchen Sink U-Bend Pipe Leak',
     description:
       'The kitchen sink drain pipe under the cabinet is leaking heavily whenever the tap runs for more than a few seconds.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Today',
     scheduledTimeLabel: '10:30 AM',
     hourlyRateLkr: 2000,
@@ -142,7 +158,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Main DB Breaker & Surge Protector Install',
     description:
       'Installing a 32A RCCB earth-leakage breaker and surge protection module on the ground-floor distribution box.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Today',
     scheduledTimeLabel: '11:30 AM',
     hourlyRateLkr: 2400,
@@ -168,7 +184,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Split AC Servicing & Filter Cleaning',
     description:
       'Master bedroom inverter AC unit needs indoor coil wash, drain flush, and refrigerant pressure verification.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Tomorrow',
     scheduledTimeLabel: '10:00 AM',
     hourlyRateLkr: 2500,
@@ -218,7 +234,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Ceiling Fan & LED Track Light Installation',
     description:
       'Need to mount two KDK ceiling fans with wall regulators and wire one 4-spot LED track rail in the dining room.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Today',
     scheduledTimeLabel: '4:00 PM',
     hourlyRateLkr: 2200,
@@ -269,7 +285,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Living Room Accent Wall Repainting',
     description:
       'Prep hairline plaster cracks, apply primer coat, and finish two coats of Dulux matte emulsion on a 14ft x 10ft wall.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Tomorrow',
     scheduledTimeLabel: '9:00 AM',
     hourlyRateLkr: 2200,
@@ -282,6 +298,109 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     paymentMethod: 'stripe',
     photoUrls: [],
     createdAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'gig-demo-4',
+    workerId: null,
+    workerName: 'Priority Matching...',
+    workerRole: 'Plumber',
+    workerAvatar: null,
+    categoryId: '06d6acae-2087-4713-acbf-fa9ec9b04e9b',
+    categoryName: 'Plumber',
+    bookingType: 'public_post',
+    title: 'Overhead Tank Float Valve & Pressure Booster Check',
+    description:
+      'Roof water tank overflows at night and pressure booster cycles every 20 seconds. Need float valve replacement and non-return valve inspection.',
+    address: '42 Park Street, Colombo 02',
+    scheduledDateLabel: 'Today',
+    scheduledTimeLabel: '5:30 PM',
+    hourlyRateLkr: 2000,
+    budgetLkr: 5000,
+    priorityBoostLkr: 500,
+    upfrontMaterialLkr: 0,
+    estimatedHours: 2,
+    status: 'open',
+    paymentStatus: 'paid',
+    paymentMethod: 'stripe',
+    photoUrls: [],
+    createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'gig-demo-5',
+    workerId: null,
+    workerName: 'Priority Matching...',
+    workerRole: 'AC Technician',
+    workerAvatar: null,
+    categoryId: '35052b75-e7ec-4c89-bd8b-b7df92757d1c',
+    categoryName: 'AC Technician',
+    bookingType: 'public_post',
+    title: '2x Split AC Chemical Coil Wash & Drain Flush',
+    description:
+      'Service two 18,000 BTU inverter AC units (living room and master bedroom) with indoor coil wash bag and outdoor condenser rinse.',
+    address: '42 Park Street, Colombo 02',
+    scheduledDateLabel: 'Tomorrow',
+    scheduledTimeLabel: '11:00 AM',
+    hourlyRateLkr: 2500,
+    budgetLkr: 7500,
+    priorityBoostLkr: 500,
+    upfrontMaterialLkr: 0,
+    estimatedHours: 3,
+    status: 'open',
+    paymentStatus: 'paid',
+    paymentMethod: 'stripe',
+    photoUrls: [],
+    createdAt: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'gig-demo-6',
+    workerId: null,
+    workerName: 'Open to Nearby Pros',
+    workerRole: 'Carpenter',
+    workerAvatar: null,
+    categoryId: 'eddbad1c-b009-4327-9d00-b3ae17bc124d',
+    categoryName: 'Carpenter',
+    bookingType: 'public_post',
+    title: 'Wardrobe Sliding Track & Bedroom Door Lock Fix',
+    description:
+      'Replace jammed bottom rollers on 2-door teak sliding wardrobe and align bedroom mortise latch.',
+    address: '18 Pedris Road, Colombo 03',
+    scheduledDateLabel: 'Sun',
+    scheduledTimeLabel: '10:00 AM',
+    hourlyRateLkr: 2300,
+    budgetLkr: 4600,
+    priorityBoostLkr: 0,
+    upfrontMaterialLkr: 0,
+    estimatedHours: 2,
+    status: 'open',
+    paymentStatus: 'unpaid',
+    photoUrls: [],
+    createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'gig-demo-7',
+    workerId: null,
+    workerName: 'Open to Nearby Pros',
+    workerRole: 'Contractor',
+    workerAvatar: null,
+    categoryId: '0de7b5b2-18bb-477e-b8cb-d308707f6a44',
+    categoryName: 'Contractor',
+    bookingType: 'public_post',
+    title: 'Balcony Waterproofing & Tile Grout Sealing',
+    description:
+      'Rake out cracked grout between 14 outdoor porcelain tiles and apply epoxy waterproof grout + perimeter silicone.',
+    address: '42 Park Street, Colombo 02',
+    scheduledDateLabel: 'Mon',
+    scheduledTimeLabel: '9:00 AM',
+    hourlyRateLkr: 2500,
+    budgetLkr: 11000,
+    priorityBoostLkr: 0,
+    upfrontMaterialLkr: 0,
+    estimatedHours: 4,
+    status: 'open',
+    paymentStatus: 'unpaid',
+    isGigPaused: true,
+    photoUrls: [],
+    createdAt: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
   },
   {
     id: 'job-demo-3',
@@ -321,7 +440,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Balcony Waterproofing & Weathercoat',
     description:
       'Scraped flaking monsoon damp patches, applied two coats of elastomeric waterproofing and exterior weathercoat.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Last Fri',
     scheduledTimeLabel: '9:00 AM',
     hourlyRateLkr: 2200,
@@ -377,7 +496,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Smart Doorbell & Porch Sensor Setup',
     description:
       'Installed 24V transformer, concealed cabling to gate pillar, and calibrated motion porch floodlight.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Nov 18',
     scheduledTimeLabel: '4:30 PM',
     hourlyRateLkr: 2400,
@@ -433,7 +552,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     title: 'Outdoor Pressure Pump Check Valve',
     description:
       'Check non-return brass valve on the rooftop water pressure booster and replace worn washer.',
-    address: '42 Dharmapala Mawatha, Colombo 07',
+    address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Yesterday',
     scheduledTimeLabel: '3:00 PM',
     hourlyRateLkr: 2000,
@@ -453,6 +572,99 @@ const DEMO_THREAD_IDS = new Set([
   'thread-1', 'thread-2', 'thread-3', 'thread-4',
   'thread-5', 'thread-6', 'thread-7', 'thread-8',
 ]);
+
+const INITIAL_GIG_OFFERS: GigOfferItem[] = [
+  {
+    id: 'offer-demo-1',
+    gigId: 'gig-demo-1',
+    workerId: 'ccb77fca-7ee5-41d1-a168-822050c07c44',
+    workerName: 'Kasun Wickramasinghe',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.9,
+    workerCategory: 'Electrician',
+    quotedLkr: 4500,
+    etaLabel: 'Can arrive today 3:45 PM',
+    note: 'I have KDK regulator wiring clips and concrete anchor bolts in my van.',
+    status: 'pending',
+    createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'offer-demo-2',
+    gigId: 'gig-demo-1',
+    workerId: 'c8b19a94-57dc-423c-b197-66541c90fa37',
+    workerName: 'Tharindu Silva',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.7,
+    workerCategory: 'Electrician',
+    quotedLkr: 4800,
+    etaLabel: 'Available today 4:30 PM',
+    note: 'Includes laser alignment for the LED track rail.',
+    status: 'declined',
+    createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'offer-demo-3',
+    gigId: 'gig-demo-4',
+    workerId: '3458479a-f0ca-4b0e-95c3-2462a24dce1d',
+    workerName: 'Nimal Jayasinghe',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.8,
+    workerCategory: 'Plumber',
+    quotedLkr: 4800,
+    etaLabel: 'Can arrive in 40 mins',
+    note: 'Carrying spare 1-inch brass float valves and PTFE tape.',
+    status: 'pending',
+    createdAt: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'offer-demo-4',
+    gigId: 'gig-demo-5',
+    workerId: '8653e6ba-841f-4e79-aeaf-b4bfa1d8ebc3',
+    workerName: 'Asela Gunasekara',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.9,
+    workerCategory: 'AC Technician',
+    quotedLkr: 7200,
+    etaLabel: 'Tomorrow 11:00 AM sharp',
+    note: 'Full chemical coil wash + drain line pressure flush for both units.',
+    status: 'accepted',
+    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'offer-demo-5',
+    gigId: 'gig-demo-5',
+    workerId: 'b97b791b-f317-4f48-9462-c97a71b11c84',
+    workerName: 'Dinesh Karunaratne',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.8,
+    workerCategory: 'AC Technician',
+    quotedLkr: 7800,
+    etaLabel: 'Tomorrow 1:00 PM',
+    note: 'Includes R32 pressure check on both outdoor units.',
+    status: 'pending',
+    createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'offer-demo-6',
+    gigId: 'gig-demo-3',
+    workerId: '25ca0627-a7b0-4bd6-8ab9-f9fb491b7e6d',
+    workerName: 'Ruwan Perera',
+    workerAvatar:
+      'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=400&q=80',
+    workerRating: 4.8,
+    workerCategory: 'Painter',
+    quotedLkr: 8200,
+    etaLabel: 'Tomorrow 9:00 AM',
+    note: 'Can finish crack putty, primer, and two Dulux coats in one day.',
+    status: 'pending',
+    createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
+  },
+];
 
 interface CreateBookingInput {
   worker: Worker;
@@ -532,6 +744,10 @@ interface AppStateContextValue {
 
   completeCheckout: (jobId: string, method: PaymentMethod) => void;
   submitReview: (jobId: string, rating: number, comment: string, tipLkr: number) => void;
+
+  gigOffers: GigOfferItem[];
+  submitGigOffer: (input: Omit<GigOfferItem, 'id' | 'status' | 'createdAt'>) => GigOfferItem;
+  withdrawGigOffer: (gigId: string, workerId: string) => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | undefined>(undefined);
@@ -567,6 +783,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
   const [recentContactIds, setRecentContactIds] = useState<string[]>([]);
   const [jobs, setJobs] = useState<CustomerJobItem[]>(INITIAL_JOBS);
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
+  const [gigOffers, setGigOffers] = useState<GigOfferItem[]>(INITIAL_GIG_OFFERS);
 
   const refreshMarketplace = useCallback(async () => {
     setMarketplaceError(null);
@@ -615,8 +832,9 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       getRecentContactIds(profileId),
       AsyncStorage.getItem(accountStorageKey(profileId, JOBS_STORAGE_KEY)),
       AsyncStorage.getItem(accountStorageKey(profileId, THREADS_STORAGE_KEY)),
+      AsyncStorage.getItem(GIG_OFFERS_STORAGE_KEY),
     ])
-      .then(([addrs, activeId, cards, recentIds, rawJobs, rawThreads]) => {
+      .then(([addrs, activeId, cards, recentIds, rawJobs, rawThreads, rawOffers]) => {
         setSavedAddresses(addrs.length > 0 ? addrs : DEFAULT_ADDRESSES);
         setActiveAddressId(activeId);
         setSavedCards(cards.length > 0 ? cards : DEFAULT_CARDS);
@@ -633,6 +851,14 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
           try {
             const parsed = JSON.parse(rawThreads) as ChatThreadItem[];
             if (Array.isArray(parsed)) setThreads(parsed.filter((thread) => !DEMO_THREAD_IDS.has(thread.id)));
+          } catch {
+            // keep default
+          }
+        }
+        if (rawOffers) {
+          try {
+            const parsed = JSON.parse(rawOffers) as GigOfferItem[];
+            if (Array.isArray(parsed) && parsed.length > 0) setGigOffers(parsed);
           } catch {
             // keep default
           }
@@ -656,6 +882,43 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       // Non-fatal persistence error
     });
   }, [profileId]);
+
+  const persistGigOffers = useCallback((next: GigOfferItem[]) => {
+    setGigOffers(next);
+    void AsyncStorage.setItem(GIG_OFFERS_STORAGE_KEY, JSON.stringify(next)).catch(() => {
+      // Non-fatal persistence error
+    });
+  }, []);
+
+  const submitGigOffer = useCallback(
+    (input: Omit<GigOfferItem, 'id' | 'status' | 'createdAt'>) => {
+      const existing = gigOffers.find(
+        (o) => o.gigId === input.gigId && o.workerId === input.workerId
+      );
+      const nextOffer: GigOfferItem = {
+        ...input,
+        id: existing?.id ?? `offer-${Date.now()}`,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      const next = [
+        nextOffer,
+        ...gigOffers.filter((o) => !(o.gigId === input.gigId && o.workerId === input.workerId)),
+      ];
+      persistGigOffers(next);
+      return nextOffer;
+    },
+    [gigOffers, persistGigOffers]
+  );
+
+  const withdrawGigOffer = useCallback(
+    (gigId: string, workerId: string) => {
+      persistGigOffers(
+        gigOffers.filter((o) => !(o.gigId === gigId && o.workerId === workerId))
+      );
+    },
+    [gigOffers, persistGigOffers]
+  );
 
   const activeAddress = useMemo(
     () => savedAddresses.find((a) => a.id === activeAddressId) ?? savedAddresses[0] ?? DEFAULT_ADDRESSES[0],
@@ -1314,6 +1577,9 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       sendNegotiation,
       completeCheckout,
       submitReview,
+      gigOffers,
+      submitGigOffer,
+      withdrawGigOffer,
     }),
     [
       activeAddress,
@@ -1330,6 +1596,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       toggleGigActive,
       deleteGig,
       cancelBooking,
+      gigOffers,
       jobs,
       markThreadRead,
       acceptGigOffer,
@@ -1346,9 +1613,11 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       selectAddress,
       sendImageMessage,
       sendTextMessage,
+      submitGigOffer,
       submitReview,
       threads,
       unreadChatCount,
+      withdrawGigOffer,
       workers,
     ]
   );
