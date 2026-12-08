@@ -29,11 +29,43 @@ const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY || '';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET =
-  process.env.ADMIN_SESSION_SECRET ||
-  crypto.createHash('sha256').update(`${SUPABASE_URL}:${ADMIN_PASSWORD || 'baas-dev'}`).digest('hex');
+  process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+if (!process.env.ADMIN_SESSION_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('ADMIN_SESSION_SECRET is not set; using an ephemeral secret for this process.');
+}
 
 const COOKIE_NAME = 'baas_admin_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map(); // ip -> number[] timestamps
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function isLoginRateLimited(ip) {
+  const now = Date.now();
+  const recent = (loginAttempts.get(ip) || []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+  if (recent.length > 0) {
+    loginAttempts.set(ip, recent);
+  } else {
+    loginAttempts.delete(ip);
+  }
+  return recent.length >= LOGIN_MAX_ATTEMPTS;
+}
+
+function recordFailedLogin(ip) {
+  const now = Date.now();
+  const recent = (loginAttempts.get(ip) || []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+  recent.push(now);
+  loginAttempts.set(ip, recent);
+}
 
 // In-memory caches to keep dashboard requests fast (<300ms) and avoid repeated Clerk/Storage calls
 const emailCache = new Map(); // profileId -> { email: string | null, exp: number }
@@ -150,7 +182,12 @@ function requireSupabase(res) {
 
 async function resolveMediaUrl(val, buckets = ['worker-media']) {
   if (!val || typeof val !== 'string') return null;
-  if (/^https?:\/\//i.test(val) || val.startsWith('data:image/')) return val;
+  if (
+    /^https?:\/\//i.test(val) ||
+    /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(val)
+  ) {
+    return val;
+  }
   const bucketList = Array.isArray(buckets) ? buckets : [buckets];
   const cacheKey = `${bucketList.join(',')}:${val}`;
   const cached = signedUrlCache.get(cacheKey);
@@ -611,6 +648,32 @@ async function hydrateThreadPayload(thread) {
 }
 
 const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      const origin = req.headers.origin;
+      const host = req.headers.host;
+      if (origin && host) {
+        try {
+          if (new URL(origin).host !== host) {
+            res.status(403).json({ error: 'Cross-origin request blocked.' });
+            return;
+          }
+        } catch {
+          res.status(403).json({ error: 'Invalid request origin.' });
+          return;
+        }
+      }
+    }
+  }
+  next();
+});
 app.use(express.json({ limit: '2mb' }));
 
 // Health & config status
@@ -644,11 +707,19 @@ app.post('/api/auth/login', (req, res) => {
     });
     return;
   }
+  const ip = getClientIp(req);
+  if (isLoginRateLimited(ip)) {
+    res.setHeader('Retry-After', String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
+    res.status(429).json({ error: 'Too many login attempts. Please wait 15 minutes and try again.' });
+    return;
+  }
   const { username, password } = req.body || {};
   if (!safeEqual(username || '', ADMIN_USERNAME) || !safeEqual(password || '', ADMIN_PASSWORD)) {
+    recordFailedLogin(ip);
     res.status(401).json({ error: 'Invalid admin credentials.' });
     return;
   }
+  loginAttempts.delete(ip);
   const token = signSession(ADMIN_USERNAME);
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,

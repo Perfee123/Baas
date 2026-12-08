@@ -1,6 +1,6 @@
 # BAAS application backend compatibility
 
-Read-only API checks for project `wtqiciatreddlwwjdgrk` on December 4, 2026 used the app's publishable key and synthetic arguments. The checks cover API visibility and anonymous access. They do not verify an authenticated production workflow or the migration ledger.
+Read-only API checks for the target Supabase project on December 4, 2026 used the app's publishable key and synthetic arguments. The checks cover API visibility and anonymous access. They do not verify an authenticated production workflow or the migration ledger.
 
 | App flow | Supabase dependency | Production API observation |
 | --- | --- | --- |

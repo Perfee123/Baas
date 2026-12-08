@@ -125,7 +125,21 @@ function esc(value) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeMediaUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (
+    /^https?:\/\//i.test(raw) ||
+    raw.startsWith('/') ||
+    /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(raw)
+  ) {
+    return raw;
+  }
+  return '';
 }
 
 function formatLkr(amount) {
@@ -490,7 +504,7 @@ function renderWorkerRows(list) {
     .map((w) => {
       const catName = w.primary_category?.name || 'Specialist';
       const avatarHtml = w.avatar_url
-        ? `<img src="${esc(w.avatar_url)}" alt="" />`
+        ? `<img src="${esc(safeMediaUrl(w.avatar_url))}" alt="" />`
         : esc(initials(w.full_name));
 
       return `
@@ -856,7 +870,7 @@ function renderChatsPage() {
                                       <span class="cell-secondary">${esc(formatDateTime(m.created_at))}</span>
                                     </div>
                                     ${cleanBody ? `<div class="admin-notice-body">${esc(cleanBody)}</div>` : ''}
-                                    ${m.media_signed_url ? `<img class="msg-image" src="${esc(m.media_signed_url)}" data-lightbox="${esc(m.media_signed_url)}" alt="Attachment" />` : ''}
+                                    ${safeMediaUrl(m.media_signed_url) ? `<img class="msg-image" src="${esc(safeMediaUrl(m.media_signed_url))}" data-lightbox="${esc(safeMediaUrl(m.media_signed_url))}" alt="Attachment" />` : ''}
                                   </div>
                                 </div>
                               `;
@@ -900,7 +914,7 @@ function renderChatsPage() {
                                 </div>
                                 <div class="msg-bubble">
                                   ${rawBody ? `<div style="white-space:pre-wrap">${esc(rawBody)}</div>` : ''}
-                                  ${m.media_signed_url ? `<img class="msg-image" src="${esc(m.media_signed_url)}" data-lightbox="${esc(m.media_signed_url)}" alt="Attachment" />` : ''}
+                                  ${safeMediaUrl(m.media_signed_url) ? `<img class="msg-image" src="${esc(safeMediaUrl(m.media_signed_url))}" data-lightbox="${esc(safeMediaUrl(m.media_signed_url))}" alt="Attachment" />` : ''}
                                 </div>
                               </div>
                             `;
@@ -934,7 +948,7 @@ function renderChatsPage() {
                   ${tWork?.is_verified ? '<span class="pill pill-approved">Verified</span>' : ''}
                 </div>
                 <div class="worker-cell">
-                  <div class="avatar">${tWork?.avatar_url ? `<img src="${esc(tWork.avatar_url)}" alt="" />` : esc(initials(tWork?.full_name || 'U'))}</div>
+                  <div class="avatar">${safeMediaUrl(tWork?.avatar_url) ? `<img src="${esc(safeMediaUrl(tWork.avatar_url))}" alt="" />` : esc(initials(tWork?.full_name || 'U'))}</div>
                   <div style="min-width:0">
                     <div class="cell-primary">${esc(tWork?.full_name || 'Unassigned')}</div>
                     <div class="cell-secondary">${esc(tWork?.category_name || 'Specialist')} · ${tWork?.rating ? `★ ${tWork.rating}` : 'New'}</div>
@@ -949,7 +963,7 @@ function renderChatsPage() {
               <div class="dossier-card">
                 <div class="section-eyebrow" style="margin-bottom:2px;color:var(--teal)">Customer</div>
                 <div class="worker-cell">
-                  <div class="avatar">${tCust?.avatar_url ? `<img src="${esc(tCust.avatar_url)}" alt="" />` : esc(initials(tCust?.full_name || 'C'))}</div>
+                  <div class="avatar">${safeMediaUrl(tCust?.avatar_url) ? `<img src="${esc(safeMediaUrl(tCust.avatar_url))}" alt="" />` : esc(initials(tCust?.full_name || 'C'))}</div>
                   <div style="min-width:0">
                     <div class="cell-primary">${esc(tCust?.full_name || 'Customer')}</div>
                     <div class="cell-secondary">Joined ${esc(formatDate(tCust?.created_at))}</div>
@@ -979,7 +993,7 @@ function renderChatsPage() {
                     <div class="dossier-card">
                       <div class="section-eyebrow" style="margin-bottom:4px">Issue Photos (${issuePhotos.length})</div>
                       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
-                        ${issuePhotos.map((u) => `<img src="${esc(u)}" data-lightbox="${esc(u)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid var(--border)" alt="Issue" />`).join('')}
+                        ${issuePhotos.map((u) => safeMediaUrl(u)).filter(Boolean).map((u) => `<img src="${esc(u)}" data-lightbox="${esc(u)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid var(--border)" alt="Issue" />`).join('')}
                       </div>
                     </div>
                   `
@@ -1049,7 +1063,7 @@ function renderInChargePage() {
             <div class="incharge-card">
               <div class="incharge-head">
                 <div class="worker-cell">
-                  <div class="avatar">${a.avatar_url ? `<img src="${esc(a.avatar_url)}" alt="" />` : esc(initials(a.full_name || a.email || 'A'))}</div>
+                  <div class="avatar">${safeMediaUrl(a.avatar_url) ? `<img src="${esc(safeMediaUrl(a.avatar_url))}" alt="" />` : esc(initials(a.full_name || a.email || 'A'))}</div>
                   <div>
                     <div class="cell-primary">${esc(a.full_name || 'Admin Account')}</div>
                     <div class="cell-secondary">Joined ${esc(formatDate(a.created_at))}</div>
@@ -1136,7 +1150,7 @@ function renderInChargePage() {
                 <div class="incharge-card">
                   <div class="incharge-head">
                     <div class="worker-cell">
-                      <div class="avatar">${w.avatar_url ? `<img src="${esc(w.avatar_url)}" alt="" />` : esc(initials(w.full_name))}</div>
+                      <div class="avatar">${safeMediaUrl(w.avatar_url) ? `<img src="${esc(safeMediaUrl(w.avatar_url))}" alt="" />` : esc(initials(w.full_name))}</div>
                       <div>
                         <div class="cell-primary">${esc(w.full_name)}</div>
                         <div class="cell-secondary">${esc(w.primary_category?.name || 'Specialist')} · ★ ${esc(w.rating ?? 5)}</div>
@@ -1348,7 +1362,7 @@ function renderUsersPage() {
                   <tr>
                     <td>
                       <div class="worker-cell">
-                        <div class="avatar">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="" />` : esc(initials(u.full_name || u.email || 'U'))}</div>
+                        <div class="avatar">${safeMediaUrl(u.avatar_url) ? `<img src="${esc(safeMediaUrl(u.avatar_url))}" alt="" />` : esc(initials(u.full_name || u.email || 'U'))}</div>
                         <div>
                           <div class="cell-primary">${esc(u.full_name || 'Unnamed')}</div>
                           <div class="cell-secondary">${esc(u.home_address || 'No address saved')}</div>
@@ -1688,7 +1702,7 @@ function renderWorkerDetailPage() {
     w.primary_category,
     ...(Array.isArray(w.additional_categories) ? w.additional_categories : []),
   ].filter(Boolean);
-  const avatarHtml = w.avatar_url ? `<img src="${esc(w.avatar_url)}" alt="" />` : esc(initials(w.full_name));
+  const avatarHtml = safeMediaUrl(w.avatar_url) ? `<img src="${esc(safeMediaUrl(w.avatar_url))}" alt="" />` : esc(initials(w.full_name));
   const workerBookings = state.bookings.filter((b) => b.worker_id === w.id);
 
   const workerIdx = state.workers.findIndex((item) => item.id === w.id);
@@ -1813,8 +1827,8 @@ function renderWorkerDetailPage() {
           w.nic_front_url || w.nic_back_url
             ? `
           <div class="nic-photos-grid">
-            ${w.nic_front_url ? `<div class="nic-photo-card"><span>NIC Front</span><img src="${esc(w.nic_front_url)}" data-lightbox="${esc(w.nic_front_url)}" alt="NIC Front" /></div>` : ''}
-            ${w.nic_back_url ? `<div class="nic-photo-card"><span>NIC Back</span><img src="${esc(w.nic_back_url)}" data-lightbox="${esc(w.nic_back_url)}" alt="NIC Back" /></div>` : ''}
+            ${safeMediaUrl(w.nic_front_url) ? `<div class="nic-photo-card"><span>NIC Front</span><img src="${esc(safeMediaUrl(w.nic_front_url))}" data-lightbox="${esc(safeMediaUrl(w.nic_front_url))}" alt="NIC Front" /></div>` : ''}
+            ${safeMediaUrl(w.nic_back_url) ? `<div class="nic-photo-card"><span>NIC Back</span><img src="${esc(safeMediaUrl(w.nic_back_url))}" data-lightbox="${esc(safeMediaUrl(w.nic_back_url))}" alt="NIC Back" /></div>` : ''}
           </div>
         `
             : `<div style="font-size:12px;color:var(--text-muted);margin-top:10px">No NIC photos uploaded yet.</div>`
@@ -1865,7 +1879,7 @@ function renderWorkerDetailPage() {
         portfolioItems.length > 0
           ? `<div class="portfolio-grid">${portfolioItems.map((item) => `
               <div class="portfolio-card">
-                <img src="${esc(item.url)}" data-lightbox="${esc(item.url)}" alt="${esc(item.title || 'Past work')}" />
+                <img src="${esc(safeMediaUrl(item.url))}" data-lightbox="${esc(safeMediaUrl(item.url))}" alt="${esc(item.title || 'Past work')}" />
                 ${item.title || item.description ? `
                   <div class="portfolio-card-body">
                     ${item.title ? `<div class="portfolio-card-title">${esc(item.title)}</div>` : ''}
@@ -2192,7 +2206,7 @@ function renderModals() {
   if (state.lightboxUrl) {
     html += `
       <div class="lightbox" id="lightbox-overlay">
-        <img src="${esc(state.lightboxUrl)}" alt="Preview" onclick="event.stopPropagation()" />
+        <img src="${esc(safeMediaUrl(state.lightboxUrl))}" alt="Preview" onclick="event.stopPropagation()" />
         <button class="btn btn-outline" id="close-lightbox">Close Preview</button>
       </div>
     `;

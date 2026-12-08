@@ -1,5 +1,4 @@
 -- Baas Core Schema (Customer-side + Marketplace Foundation)
--- Applied to Supabase project wtqiciatreddlwwjdgrk
 
 create or replace function public.set_updated_at()
 returns trigger

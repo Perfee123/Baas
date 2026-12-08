@@ -48,6 +48,8 @@ desktop.ini
 .cursor/
 .vscode/
 .claude/
+.agent/
+.agents/
 .idea/
 *.swp
 *.swo
