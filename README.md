@@ -11,6 +11,14 @@
 
 ---
 
+## About Baas
+
+Finding a reliable electrician, plumber, carpenter, painter, or AC technician in Sri Lanka usually relies on word-of-mouth, unclear pricing, and unverified contacts.
+
+**Baas (බාස්)** solves this with a mobile-first, trilingual marketplace that connects homeowners and businesses with verified local tradespeople across Sri Lanka — featuring upfront `LKR` hourly rates, direct requests or open public gigs, structured 5-stage job tracking, real-time chat with itemized quotations, live job timers, and Card or Cash settlement.
+
+---
+
 ## App Preview
 
 <div align="center">
@@ -48,27 +56,69 @@
 
 ---
 
-## Highlights
+## Key Features
 
-- **Customer Experience** — Search and filter skilled tradespeople by category, area, and rating; book directly or post a public gig; compare worker offers; follow live 5-stage progress; confirm completion; pay via Card or Cash; download PDF invoices; and leave reviews.
-- **Worker (Pro) Experience** — Guided onboarding and verification, live availability toggle, nearby customer gig discovery, offer submission and management, quotation builder, live job timer, and earnings tracking.
-- **In-App Messaging** — Real-time job threads with photo sharing, quotation approvals, negotiation, and quick phone/WhatsApp handoffs.
-- **Trilingual & Local-First** — Full **English**, **සිංහල (Sinhala)**, and **தமிழ் (Tamil)** support with Sri Lankan Rupee (`LKR`) formatting and district/city coverage.
+### Customer Experience
+- **Discover & Compare Pros**: Browse verified tradespeople by category, location, rating, and upfront `LKR` hourly rate, with full profiles, reviews, and past work portfolios.
+- **Direct Booking or Public Gigs**: Schedule a specific pro directly with calendar/time slots and issue photos, or broadcast an open gig with budget range and urgency tier to collect competing offers.
+- **5-Stage Job Tracking**: Track every booking across `Request Sent → Confirmed → Arrived → In Progress → Done`, complete with a live elapsed work timer and one-tap completion confirmation.
+- **Chat, Quotations & Checkout**: Negotiate itemized quotations in real time, pay deposits/balances via saved Card or Cash on Completion, download/share PDF invoices, and rate & tip professionals.
+
+### Worker (Pro) Experience
+- **Onboarding & Verification**: Guided multi-step registration with trade selection, service coverage cities, working hours, portfolio uploads, and identity verification.
+- **Pro Dashboard & Nearby Gigs**: Toggle online availability, view active/completed job stats, inspect incoming direct requests, and filter open customer gigs by trade and urgency.
+- **Offers, Quotes & Live Timer**: Submit, update, or withdraw gig offers; send versioned quotations; track active job duration with a dedicated live timer; and monitor daily/weekly/monthly `LKR` earnings.
+
+### Platform Capabilities
+- **Trilingual Localization**: Instant runtime switching across **English**, **සිංහල (Sinhala)**, and **தமிழ் (Tamil)** with Sri Lankan Rupee (`LKR`) formatting and SLST timestamps.
+- **Role-Isolated Navigation**: Separate Customer and Worker tab stacks protected by authentication and onboarding state guards.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **App Framework** | [Expo](https://expo.dev) (`~53.0.27`), [Expo Router](https://docs.expo.dev/router/introduction) (`~5.1.11`), React Native (`0.79.6`), React (`19.0.0`) |
+| **Language** | TypeScript (`~5.8.3`) |
+| **Authentication** | [Clerk](https://clerk.com) (`@clerk/expo`) — email/password, 6-digit OTP verification, password reset |
+| **Backend & Database** | [Supabase](https://supabase.com) (`@supabase/supabase-js`) — PostgreSQL, Row Level Security, Storage, and Edge Functions |
+| **UI & Native APIs** | `react-native-reanimated`, `lucide-react-native`, `react-native-maps`, `expo-image`, `expo-location`, `expo-image-picker`, `expo-print`, `expo-sharing`, `expo-haptics` |
+| **Operations Console** | Optional standalone Node.js + Express web dashboard in [`admin/`](./admin) |
+
+---
+
+## Repository Structure
+
+```text
+Baas/
+├── app/                   # Expo Router screens & role-protected layouts
+│   ├── (auth)/            # Sign-in, sign-up, OTP, role selection, onboarding
+│   ├── (tabs)/            # Customer tabs (Home, Browse, Bookings, Messages, Profile)
+│   └── (worker)/          # Worker tabs (Dashboard, Jobs & Gigs, Messages, Earnings, Profile)
+├── components/            # Modular UI primitives, auth flows, and marketplace cards/modals
+├── constants/             # Light-mode design tokens, Sri Lankan cities, and EN/SI/TA translations
+├── context/               # Auth, AppState, and Language providers
+├── lib/                   # Supabase client, booking/gig helpers, and local preferences
+├── utils/                 # LKR formatting, validation, PDF invoices, maps, and haptics
+├── types/                 # Shared TypeScript domain and database definitions
+├── assets/                # App icons, splash assets, and README screenshots
+├── supabase/              # Postgres migrations and Edge Functions
+└── admin/                 # Optional standalone operations web console
+```
 
 ---
 
 ## Prerequisites
 
-Make sure you have the following installed before running the app:
-
 - **Node.js** `18+` (LTS recommended) and **npm**
-- **Expo Go** on your Android or iOS device *(quickest way to preview)*
-- **Android Studio** (Android Emulator) and/or **Xcode** (iOS Simulator, macOS only) if running native builds locally
-- **Clerk** and **Supabase** accounts with project keys ready
+- **Expo Go** on Android/iOS *(for fast device previews)*, **Android Studio** *(for Android emulator/builds)*, **Xcode** *(for iOS simulator on macOS)*, or a modern web browser
+- A **Clerk** application (Publishable Key)
+- A **Supabase** project (Project URL and Publishable Key)
 
 ---
 
-## How to Run
+## How to Run Locally
 
 ### 1. Clone the repository & install dependencies
 
@@ -78,9 +128,9 @@ cd Baas
 npm install
 ```
 
-### 2. Set up environment variables
+### 2. Configure environment variables
 
-Create a `.env` file in the project root from `.env.example`:
+Copy `.env.example` to `.env` in the repository root:
 
 ```bash
 # macOS / Linux
@@ -90,7 +140,7 @@ cp .env.example .env
 Copy-Item .env.example .env
 ```
 
-Open `.env` and add your public client keys:
+Edit `.env` with your public client keys:
 
 ```env
 EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
@@ -99,57 +149,89 @@ EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
 ```
 
 > **Where to find these keys:**
-> - `EXPO_PUBLIC_SUPABASE_URL` & `EXPO_PUBLIC_SUPABASE_KEY` → Supabase Dashboard → **Project Settings → API** (use the publishable/client key only).
-> - `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` → Clerk Dashboard → **Configure → API Keys**.
+> - **Supabase URL & Publishable Key**: Supabase Dashboard → **Project Settings → API** (use the client publishable key only; never place service keys in the mobile app).
+> - **Clerk Publishable Key**: Clerk Dashboard → **Configure → API Keys**.
 
-### 3. Prepare the database (new Supabase projects)
+### 3. Set up Supabase & Clerk integration
 
-If you are pointing the app to a fresh Supabase project, apply the SQL migrations in [`supabase/migrations/`](./supabase/migrations) via the Supabase CLI or SQL Editor:
+If you are connecting a fresh Supabase project:
 
-```bash
-npx supabase db push
-```
+1. **Apply database migrations** located in [`supabase/migrations/`](./supabase/migrations):
+   ```bash
+   npx supabase db push
+   ```
+2. **Link Clerk to Supabase**: In the Supabase Dashboard under **Authentication → Sign In / Providers**, enable **Clerk** as a third-party auth provider using your Clerk domain so authenticated mobile sessions pass Row Level Security checks.
+3. *(Optional)* Deploy the booking assistant Edge Function in [`supabase/functions/booking-assistant/`](./supabase/functions/booking-assistant):
+   ```bash
+   npx supabase functions deploy booking-assistant
+   ```
 
 ### 4. Start the app
 
-Start the Metro bundler / Expo Dev Server:
+Launch the Expo development server:
 
 ```bash
 npx expo start
 ```
 
-Once the QR code and menu appear, launch on your preferred target:
+Then run on any target:
 
-| Target | Command or Action | Best For |
+| Target | Command / Shortcut | Notes |
 | :--- | :--- | :--- |
-| **Physical Device (Expo Go)** | Scan the QR code with **Expo Go** (Android) or **Camera** (iOS) | Fast UI testing on a real phone |
-| **Web Browser** | Press `w` in the terminal, or run `npm run web` | Quick desktop layout & flow checks |
-| **Android Emulator** | Press `a` in the terminal (requires emulator running), or `npm run android` | Full native Android testing (Maps, SecureStore) |
-| **iOS Simulator** *(macOS)* | Press `i` in the terminal, or `npm run ios` | Full native iOS testing |
+| **Web Browser** | `npm run web` (or press `w`) | Fastest way to preview in desktop/mobile browser viewports |
+| **Physical Phone (Expo Go)** | Scan the terminal QR code | Use **Expo Go** (Android) or **Camera** (iOS) on the same Wi-Fi |
+| **Android Emulator / Device** | `npm run android` (or press `a`) | Builds native Android client (`expo run:android`) |
+| **iOS Simulator / Device** *(macOS)* | `npm run ios` (or press `i`) | Builds native iOS client (`expo run:ios`) |
 
-> **Tip:** If you experience stale bundle or environment variable issues after editing `.env`, restart Metro with a clean cache:
+> **Tip:** After updating `.env`, clear the Metro cache when restarting:
 > ```bash
 > npx expo start -c
 > ```
+
+### 5. *(Optional)* Run the Admin Console
+
+The standalone operations dashboard in [`admin/`](./admin) runs separately:
+
+```bash
+cd admin
+cp .env.example .env   # Fill in your Supabase URL, service key, and admin login credentials
+npm install
+npm start              # Opens on http://localhost:4000
+```
 
 ---
 
 ## Development & Verification Scripts
 
+Run from the project root:
+
 | Command | Description |
 | :--- | :--- |
 | `npm start` | Start the Expo development server (`expo start`) |
-| `npm run android` | Build and run the native Android development app |
-| `npm run ios` | Build and run the native iOS development app |
-| `npm run web` | Start the app in a web browser |
+| `npm run web` | Launch the app in a web browser |
+| `npm run android` | Compile and run the native Android app |
+| `npm run ios` | Compile and run the native iOS app |
 | `npm run lint` | Run ESLint (`expo lint`) |
-| `npx tsc --noEmit` | Run TypeScript typechecking |
-| `npx expo-doctor` | Check Expo SDK & dependency compatibility |
+| `npx tsc --noEmit` | Run strict TypeScript typechecking |
+| `npx expo-doctor` | Diagnose Expo SDK and dependency compatibility |
+
+---
+
+## Building for Production (EAS)
+
+Cloud builds and OTA updates are configured via [Expo Application Services (EAS)](https://docs.expo.dev/eas/):
+
+```bash
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform ios --profile preview
+npx eas-cli@latest update --branch production
+```
 
 ---
 
 ## Troubleshooting
 
-- **Missing env error on launch**: Verify `.env` exists in the project root, uses `EXPO_PUBLIC_SUPABASE_KEY` starting with `sb_publishable_`, and restart with `npx expo start -c`.
-- **Native module differences in Expo Go**: Features such as native maps or secure storage work best in a development build (`npm run android` / `npm run ios` or an EAS development build).
-- **Android Metro connection**: If Expo Go on Android cannot reach the dev server on Wi-Fi, run `npx expo start --tunnel`.
+- **Missing env error on startup**: Confirm `.env` exists in the project root, `EXPO_PUBLIC_SUPABASE_KEY` uses a `sb_publishable_...` key, and restart with `npx expo start -c`.
+- **Authentication / profile fetch fails on a new backend**: Ensure Clerk is enabled under Supabase **Authentication → Third-Party Auth** and all migrations in `supabase/migrations/` have been applied.
+- **Expo Go cannot connect on Wi-Fi**: Run `npx expo start --tunnel` if your local network blocks direct LAN connections to Metro.
+- **Native modules (`react-native-maps`, `expo-secure-store`)**: For full native fidelity beyond Expo Go's bundled modules, run a development build (`npm run android` / `npm run ios`).
