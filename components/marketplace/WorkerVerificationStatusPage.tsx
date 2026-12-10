@@ -18,7 +18,6 @@ import {
   Clock,
   Edit3,
   Mail,
-  MessageSquareWarning,
   RefreshCw,
   X,
 } from 'lucide-react-native';
@@ -275,17 +274,16 @@ export function WorkerVerificationStatusPage({
 
         {adminNote ? (
           <View style={styles.fullWidth}>
-            <View style={styles.adminNoteCard}>
+            <View
+              style={[
+                styles.adminNoteCard,
+                !isPending && styles.adminNoteCardRejected,
+              ]}>
               <View style={styles.adminNoteHeader}>
-                <View style={styles.adminNoteIconBox}>
-                  <MessageSquareWarning size={17} color={Colors.amber} strokeWidth={2.2} />
-                </View>
-                <View style={styles.adminNoteHeaderCopy}>
-                  <Text style={styles.adminNoteTitle}>{t('workerAdminMessageTitle')}</Text>
-                  {adminReviewedLabel ? (
-                    <Text style={styles.adminNoteDate}>{adminReviewedLabel}</Text>
-                  ) : null}
-                </View>
+                <Text style={styles.adminNoteTitle}>{t('workerAdminMessageTitle')}</Text>
+                {adminReviewedLabel ? (
+                  <Text style={styles.adminNoteDate}>{adminReviewedLabel}</Text>
+                ) : null}
               </View>
               <Text style={styles.adminNoteBody}>{adminNote}</Text>
             </View>
@@ -396,16 +394,33 @@ export function WorkerVerificationStatusPage({
 
       <BottomSheetModal
         visible={messagesOpen}
-        onClose={() => setMessagesOpen(false)}>
+        onClose={() => setMessagesOpen(false)}
+        bottomInsetPadding={Spacing.lg}>
+        <View style={styles.sheetDragWrap}>
+          <View style={styles.sheetDragHandle} />
+        </View>
         <View style={styles.sheetHeader}>
           <Text style={styles.sheetTitle}>{t('workerAdminMessageTitle')}</Text>
-          <Pressable
-            onPress={() => setMessagesOpen(false)}
-            style={styles.closeBtn}
-            hitSlop={8}
-            accessibilityLabel={t('close')}>
-            <X size={18} color={Colors.textPrimary} />
-          </Pressable>
+          <View style={styles.sheetHeaderActions}>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                void handleCheckMessages();
+              }}
+              disabled={checkingMessages}
+              style={[styles.iconActionBtn, checkingMessages && { opacity: 0.5 }]}
+              hitSlop={8}
+              accessibilityLabel={t('workerRefreshMessagesBtn')}>
+              <RefreshCw size={16} color={Colors.primary} strokeWidth={2.1} />
+            </Pressable>
+            <Pressable
+              onPress={() => setMessagesOpen(false)}
+              style={styles.closeBtn}
+              hitSlop={8}
+              accessibilityLabel={t('close')}>
+              <X size={18} color={Colors.textPrimary} />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.sheetBody}>
@@ -414,36 +429,25 @@ export function WorkerVerificationStatusPage({
           ) : null}
 
           {adminNote ? (
-            <View style={styles.modalMessageBox}>
+            <View
+              style={[
+                styles.modalMessageBox,
+                !isPending && styles.modalMessageBoxRejected,
+              ]}>
               <View style={styles.adminNoteHeader}>
-                <View style={styles.adminNoteIconBox}>
-                  <MessageSquareWarning size={17} color={Colors.amber} strokeWidth={2.2} />
-                </View>
-                <View style={styles.adminNoteHeaderCopy}>
-                  <Text style={styles.adminNoteTitle}>{t('workerAdminMessageTitle')}</Text>
-                  {adminReviewedLabel ? (
-                    <Text style={styles.adminNoteDate}>{adminReviewedLabel}</Text>
-                  ) : null}
-                </View>
+                <Text style={styles.adminNoteTitle}>{t('workerAdminMessageTitle')}</Text>
+                {adminReviewedLabel ? (
+                  <Text style={styles.adminNoteDate}>{adminReviewedLabel}</Text>
+                ) : null}
               </View>
               <Text style={styles.adminNoteBody}>{adminNote}</Text>
             </View>
           ) : (
             <View style={styles.modalEmptyBox}>
-              <View style={styles.modalEmptyIcon}>
-                <Mail size={24} color={Colors.primaryBright} strokeWidth={2} />
-              </View>
+              <Mail size={24} color={Colors.textMuted} strokeWidth={1.8} />
               <Text style={styles.modalEmptyText}>{t('workerNoAdminMessages')}</Text>
             </View>
           )}
-
-          <Button
-            label={t('workerRefreshMessagesBtn')}
-            variant="outline"
-            loading={checkingMessages}
-            onPress={() => void handleCheckMessages()}
-            leftIcon={<RefreshCw size={16} color={Colors.primary} strokeWidth={2.1} />}
-          />
 
           {adminNote ? (
             <Button
@@ -625,58 +629,75 @@ const styles = StyleSheet.create({
   adminNoteCard: {
     width: '100%',
     padding: Spacing.lg,
-    borderRadius: 20,
-    backgroundColor: Colors.warningBg,
-    borderWidth: 1.25,
-    borderColor: Colors.warningBorder,
-    gap: Spacing.sm,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Colors.amber,
+    gap: 6,
     marginBottom: Spacing.lg,
+  },
+  adminNoteCardRejected: {
+    borderLeftColor: Colors.danger,
   },
   adminNoteHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  adminNoteHeaderCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  adminNoteIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   adminNoteTitle: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: Typography.sizes.callout,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 13.5,
     color: Colors.textPrimary,
   },
   adminNoteDate: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: 11.5,
-    color: Colors.textSecondary,
-    marginTop: 1,
+    color: Colors.textMuted,
   },
   adminNoteBody: {
-    fontFamily: Typography.fonts.bodyMedium,
+    fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     lineHeight: 21,
-    color: Colors.textPrimary,
+    color: Colors.textSecondary,
+  },
+  sheetDragWrap: {
+    alignItems: 'center',
+    paddingTop: Spacing.sm,
+    paddingBottom: 2,
+  },
+  sheetDragHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.border,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
+  },
+  sheetHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  iconActionBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetTitle: {
     flex: 1,
@@ -701,30 +722,22 @@ const styles = StyleSheet.create({
   },
   modalMessageBox: {
     padding: Spacing.lg,
-    borderRadius: 18,
-    backgroundColor: Colors.warningBg,
-    borderWidth: 1.25,
-    borderColor: Colors.warningBorder,
-    gap: Spacing.sm,
-  },
-  modalEmptyBox: {
-    padding: Spacing.xl,
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    alignItems: 'center',
-    gap: Spacing.md,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Colors.amber,
+    gap: 6,
   },
-  modalEmptyIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: Colors.surfaceTint,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
+  modalMessageBoxRejected: {
+    borderLeftColor: Colors.danger,
+  },
+  modalEmptyBox: {
+    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: Spacing.sm,
   },
   modalEmptyText: {
     fontFamily: Typography.fonts.bodyRegular,

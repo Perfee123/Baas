@@ -48,6 +48,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 
+import { markUnreadNotificationsByFilter } from '@/components/home/NotificationsSheet';
 import { Button } from '@/components/ui/Button';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { ConstructionLoader } from '@/components/ui/ConstructionLoader';
@@ -82,6 +83,7 @@ import {
   openWhatsAppChat,
 } from '@/utils/contactLinks';
 import { formatLkrMinorUnits } from '@/utils/validation';
+import { useAndroidKeyboardLift } from '@/utils/useAndroidKeyboardLift';
 import {
   useDirectBookingAction,
   useFocusedBookingQuery,
@@ -137,6 +139,7 @@ function ScopedChat({ id }: { id: string }) {
   const isWeb = Platform.OS === 'web';
   const listRef = useRef<FlatList<TimelineItem>>(null);
   const followLatest = useRef(true);
+  const { keyboardLift, onRootLayout } = useAndroidKeyboardLift();
 
   const [draft, setDraft] = useState('');
   const [olderMessages, setOlderMessages] = useState<BookingMessage[]>([]);
@@ -260,6 +263,13 @@ function ScopedChat({ id }: { id: string }) {
   } = useFocusedBookingQuery(read, 7000);
 
   const { run, feedback, pending } = useDirectBookingAction(id, refresh);
+
+  useEffect(() => {
+    void markUnreadNotificationsByFilter(client, {
+      kinds: ['message_received'],
+      jobId: id,
+    });
+  }, [client, id, data?.messages?.length]);
 
   const messages = useMemo(() => {
     const unique = new Map<string, BookingMessage>();
@@ -539,12 +549,13 @@ function ScopedChat({ id }: { id: string }) {
         : null;
 
       if (isIssueReport) {
+        if (item.message.sender_role !== profile?.role) return null;
         return (
           <View style={styles.adminNoticeWrap}>
             <View style={styles.issueReportCard}>
               <View style={styles.adminNoticeHeader}>
-                <View style={styles.issueReportPill}>
-                  <Flag size={12} color={Colors.danger} />
+                <View style={styles.reportHeaderLeft}>
+                  <Flag size={13} color={Colors.danger} strokeWidth={2.2} />
                   <Text style={styles.issueReportBadgeText}>{t('issueReportedBadge')}</Text>
                 </View>
                 <Text style={styles.adminNoticeTime}>{displayTime(item.created_at)}</Text>
@@ -552,6 +563,7 @@ function ScopedChat({ id }: { id: string }) {
               <Text style={styles.adminNoticeBody}>
                 {translation?.visible ? translation.text : displayBody}
               </Text>
+              <Text style={styles.reportPrivateHint}>Private · Visible only to you & Baas Support</Text>
             </View>
           </View>
         );
@@ -562,13 +574,12 @@ function ScopedChat({ id }: { id: string }) {
           <View style={styles.adminNoticeWrap}>
             <View style={styles.adminNoticeCard}>
               <View style={styles.adminNoticeHeader}>
-                <View style={styles.adminNoticePill}>
-                  <ShieldCheck size={13} color={Colors.amber} />
-                  <Text style={styles.adminNoticeBadgeText}>{t('adminNoticeBadge')}</Text>
+                <View style={styles.adminHeaderLeft}>
+                  <ShieldCheck size={14} color={Colors.primary} strokeWidth={2.2} />
+                  <Text style={styles.adminNoticeSender}>{t('adminNoticeSender')}</Text>
                 </View>
                 <Text style={styles.adminNoticeTime}>{displayTime(item.created_at)}</Text>
               </View>
-              <Text style={styles.adminNoticeSender}>{t('adminNoticeSender')}</Text>
               <Text style={styles.adminNoticeBody}>
                 {translation?.visible ? translation.text : displayBody}
               </Text>
@@ -678,7 +689,7 @@ function ScopedChat({ id }: { id: string }) {
     ) : null;
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View onLayout={onRootLayout} style={[styles.screen, { paddingTop: insets.top }]}>
       {/* CHAT HEADER */}
       <View style={styles.header}>
         <Pressable
@@ -753,7 +764,7 @@ function ScopedChat({ id }: { id: string }) {
       ) : null}
 
       <KeyboardAvoidingView
-        style={styles.fill}
+        style={[styles.fill, keyboardLift > 0 && { paddingBottom: keyboardLift }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {loading ? (
           <View style={styles.centerState}>
@@ -1108,7 +1119,7 @@ function ScopedChat({ id }: { id: string }) {
             <View
               style={[
                 styles.composer,
-                { paddingBottom: Math.max(insets.bottom, Spacing.sm) },
+                { paddingBottom: keyboardLift > 0 ? Spacing.sm : Math.max(insets.bottom, Spacing.sm) },
               ]}>
               <View style={styles.composerRow}>
                   {worker &&
@@ -2054,11 +2065,11 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderLeftWidth: 4,
-    borderLeftColor: Colors.amber,
-    backgroundColor: Colors.warningBg,
-    paddingHorizontal: Spacing.md,
+    borderColor: Colors.accentBorder,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Colors.primaryBright,
+    backgroundColor: Colors.surfaceTint,
+    paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
     gap: 6,
   },
@@ -2068,35 +2079,28 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  adminNoticePill: {
+  adminHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
+    gap: 6,
   },
-  adminNoticeBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.4,
-    color: Colors.amber,
+  reportHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   adminNoticeTime: {
     fontFamily: Typography.fonts.bodyRegular,
     fontSize: 11,
-    color: Colors.textSecondary,
+    color: Colors.textMuted,
   },
   adminNoticeSender: {
-    fontFamily: Typography.fonts.headingBold,
-    fontSize: 12.5,
-    color: Colors.textPrimary,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 13,
+    color: Colors.primary,
   },
   adminNoticeBody: {
-    fontFamily: Typography.fonts.bodyMedium,
+    fontFamily: Typography.fonts.bodyRegular,
     fontSize: Typography.sizes.callout,
     lineHeight: 20,
     color: Colors.textPrimary,
@@ -2105,30 +2109,24 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.borderError,
-    borderLeftWidth: 4,
+    borderColor: Colors.border,
+    borderLeftWidth: 3.5,
     borderLeftColor: Colors.danger,
-    backgroundColor: Colors.dangerBg,
-    paddingHorizontal: Spacing.md,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
     gap: 6,
   },
-  issueReportPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.borderError,
-  },
   issueReportBadgeText: {
-    fontFamily: Typography.fonts.bodySemiBold,
-    fontSize: 10,
-    letterSpacing: 0.4,
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 13,
     color: Colors.danger,
+  },
+  reportPrivateHint: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 11,
+    color: Colors.textMuted,
+    marginTop: 2,
   },
   reportReasonsGrid: {
     flexDirection: 'row',

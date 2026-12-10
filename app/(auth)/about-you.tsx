@@ -18,6 +18,7 @@ import { HomeMap } from '@/components/ui/HomeMap';
 import { Input } from '@/components/ui/Input';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
+import { useAppState } from '@/context/AppStateContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { formatClerkError } from '@/utils/clerkErrors';
@@ -42,6 +43,7 @@ function CustomerAboutYou() {
   const router = useRouter();
   const { t } = useLanguage();
   const { profile, saveOnboardingProfile } = useAuth();
+  const { saveHomeAddress } = useAppState();
 
   const phoneRef = useRef<TextInput>(null);
   const addressRef = useRef<TextInput>(null);
@@ -150,6 +152,12 @@ function CustomerAboutYou() {
         phone: toSriLankaE164(phoneInput),
         homeAddress: cleanAddress,
         avatarUri,
+      });
+
+      await saveHomeAddress({
+        line: cleanAddress,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
       });
 
       if (isEditingExisting && router.canGoBack()) {

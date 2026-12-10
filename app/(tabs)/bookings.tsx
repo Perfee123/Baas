@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { markUnreadNotificationsByFilter } from '@/components/home/NotificationsSheet';
 import { DirectBookingList } from '@/components/marketplace/DirectBookingList';
 import {
   ActivityIndicator,
@@ -11,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { type RelativePathString, useRouter } from 'expo-router';
+import { type RelativePathString, useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import {
   AlertTriangle,
@@ -51,10 +52,11 @@ import {
   type CustomerJobItem,
   useAppState,
 } from '@/context/AppStateContext';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
 import { shareJobInvoicePdf } from '@/utils/pdfGenerator';
-import { formatLkr } from '@/utils/validation';
+import { formatLkr, formatWorkerRating } from '@/utils/validation';
 
 const TIP_OPTIONS = [0, 200, 500, 1000];
 
@@ -62,7 +64,8 @@ export default function BookingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
-  const { jobs, workers, threads, gigOffers, submitReview, acceptGigOffer, toggleGigActive, deleteGig } =
+  const { client } = useAuth();
+  const { jobs, workers, threads, gigOffers, submitReview, acceptGigOffer, toggleGigActive, deleteGig, refreshMarketplace } =
     useAppState();
 
   const [segment, setSegment] = useState<'active' | 'gigs' | 'completed'>('active');
@@ -84,6 +87,15 @@ export default function BookingsScreen() {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [tipLkr, setTipLkr] = useState(200);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshMarketplace();
+      void markUnreadNotificationsByFilter(client, {
+        excludeKinds: ['message_received', 'verification_approved', 'verification_rejected'],
+      });
+    }, [client, refreshMarketplace])
+  );
 
   const visibleJobs = useMemo(() => {
     const filtered = jobs.filter((job) => {
@@ -119,10 +131,34 @@ export default function BookingsScreen() {
     </Card>
   );
 
+  const pendingOffersByGigId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const offer of gigOffers) {
+      if (offer.status !== 'pending' || declinedOfferWorkerIds.includes(offer.workerId)) continue;
+      map.set(offer.gigId, (map.get(offer.gigId) ?? 0) + 1);
+    }
+    return map;
+  }, [declinedOfferWorkerIds, gigOffers]);
+
+  const totalPendingOffers = useMemo(() => {
+    let total = 0;
+    for (const job of jobs) {
+      if (job.bookingType === 'public_post' && job.status === 'open') {
+        total += pendingOffersByGigId.get(job.id) ?? 0;
+      }
+    }
+    return total;
+  }, [jobs, pendingOffersByGigId]);
+
   const matchingOffers = useMemo(() => {
     if (!offersGig) return [];
-    const submittedForGig = gigOffers
-      .filter((o) => o.gigId === offersGig.id && !declinedOfferWorkerIds.includes(o.workerId))
+    return gigOffers
+      .filter(
+        (o) =>
+          o.gigId === offersGig.id &&
+          o.status === 'pending' &&
+          !declinedOfferWorkerIds.includes(o.workerId)
+      )
       .map((o) => {
         const dirWorker = workers.find((w) => w.id === o.workerId);
         const synthesized =
@@ -137,7 +173,7 @@ export default function BookingsScreen() {
             is_available: true,
             location_area: 'Colombo',
             bio: o.note || o.workerCategory,
-            completed_jobs: 12,
+            completed_jobs: 0,
             category_id: offersGig.categoryId,
             category: { id: offersGig.categoryId, name: o.workerCategory, slug: o.workerCategory.toLowerCase(), is_active: true, base_hourly_rate_lkr: o.quotedLkr, sort_order: 1, supports_half_hour: true, icon_name: 'wrench', created_at: o.createdAt },
           } as (typeof workers)[number]);
@@ -148,31 +184,6 @@ export default function BookingsScreen() {
           note: o.note,
         };
       });
-
-    const submittedIds = new Set(submittedForGig.map((s) => s.worker.id));
-    const sameCat = workers.filter(
-      (w) =>
-        w.category_id === offersGig.categoryId &&
-        !declinedOfferWorkerIds.includes(w.id) &&
-        !submittedIds.has(w.id)
-    );
-    const pool = (sameCat.length > 0 ? sameCat : workers).filter(
-      (w) => !declinedOfferWorkerIds.includes(w.id) && !submittedIds.has(w.id)
-    );
-    const directoryOffers = pool.slice(0, Math.max(0, 3 - submittedForGig.length)).map((w, idx) => ({
-      worker: w,
-      quotedLkr:
-        (offersGig.budgetLkr ?? Number(w.hourly_rate_lkr) * 2) + (idx === 0 ? 0 : idx * 250),
-      etaLabel:
-        idx === 0
-          ? 'Can arrive in 25 mins'
-          : idx === 1
-            ? 'Available today 3:00 PM'
-            : 'Available tomorrow',
-      note: '',
-    }));
-
-    return [...submittedForGig, ...directoryOffers];
   }, [declinedOfferWorkerIds, gigOffers, offersGig, workers]);
 
   const openChatForJob = (job: CustomerJobItem) => {
@@ -299,7 +310,7 @@ export default function BookingsScreen() {
             }}
             options={[
               { key: 'active', label: t('activeTab') },
-              { key: 'gigs', label: t('gigsTab') },
+              { key: 'gigs', label: t('gigsTab'), badge: totalPendingOffers },
               { key: 'completed', label: t('completedTab') },
             ]}
           />
@@ -567,6 +578,23 @@ export default function BookingsScreen() {
                     {/* Open Gig: Decide Offers, Edit Gig & Deactivate/Reactivate */}
                     {job.status === 'open' && job.bookingType === 'public_post' ? (
                       <View style={styles.gigActionGroup}>
+                        {(pendingOffersByGigId.get(job.id) ?? 0) > 0 ? (
+                          <Pressable
+                            onPress={() => {
+                              hapticLight();
+                              setOffersGig(job);
+                            }}
+                            style={styles.offerAlertBanner}>
+                            <View style={styles.offerAlertDot} />
+                            <Text numberOfLines={1} style={styles.offerAlertText}>
+                              {pendingOffersByGigId.get(job.id)}{' '}
+                              {(pendingOffersByGigId.get(job.id) ?? 0) === 1
+                                ? 'new pro offer received'
+                                : 'new pro offers received'}
+                            </Text>
+                            <ChevronRight size={14} color={Colors.primaryBright} />
+                          </Pressable>
+                        ) : null}
                         <View style={styles.completedBtns}>
                           <Pressable
                             onPress={() => {
@@ -582,6 +610,13 @@ export default function BookingsScreen() {
                             <Text numberOfLines={1} style={styles.primaryHalfBtnText}>
                               {t('decideOffers')}
                             </Text>
+                            {(pendingOffersByGigId.get(job.id) ?? 0) > 0 ? (
+                              <View style={styles.offerBtnCountBadge}>
+                                <Text style={styles.offerBtnCountText}>
+                                  {pendingOffersByGigId.get(job.id)}
+                                </Text>
+                              </View>
+                            ) : null}
                           </Pressable>
                           <Pressable
                             onPress={() => {
@@ -845,7 +880,7 @@ export default function BookingsScreen() {
                       ) : null}
                     </View>
                     <Text numberOfLines={1} style={styles.offerMeta}>
-                      ★ {Number(worker.rating).toFixed(1)} • {etaLabel}
+                      ★ {formatWorkerRating(worker.rating, worker.completed_jobs)} • {etaLabel}
                     </Text>
                   </View>
                   <Text style={styles.offerPrice}>{formatLkr(quotedLkr)}</Text>
@@ -1379,6 +1414,43 @@ const styles = StyleSheet.create({
   },
   gigActionGroup: {
     gap: Spacing.sm,
+  },
+  offerAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  offerAlertDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.primaryBright,
+  },
+  offerAlertText: {
+    flex: 1,
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 12.5,
+    color: Colors.primary,
+  },
+  offerBtnCountBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offerBtnCountText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10.5,
+    color: Colors.primaryBright,
   },
   toggleGigBtn: {
     flexDirection: 'row',

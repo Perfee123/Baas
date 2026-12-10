@@ -41,19 +41,15 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { accountStorageKey } from '@/lib/customerPrefs';
 import { hapticLight, hapticSelect } from '@/utils/haptics';
-import { formatLkr } from '@/utils/validation';
+import { matchesSearchQuery } from '@/utils/locationCoords';
+import { effectiveWorkerRating, formatLkr } from '@/utils/validation';
 
 type QuickPreset = 'all' | 'nearby' | 'top_rated' | 'affordable';
 type SortOption = 'rating' | 'distance' | 'rate';
 
 const RECENT_SEARCHES_KEY = 'baas.recentSearches.v1';
 
-const INITIAL_RECENT_SEARCHES = [
-  'Plumber near me',
-  'Electrical repair',
-  'AC servicing',
-  'Painter',
-];
+const INITIAL_RECENT_SEARCHES: string[] = [];
 
 const POPULAR_RIGHT_NOW = [
   { labelKey: 'popularPlumbing' as const, query: 'Plumber', tagKey: 'tagHot' as const, dotColor: '#EF4444' },
@@ -297,29 +293,34 @@ export default function BrowseScreen() {
     verifiedOnly;
 
   const filteredWorkers = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const list = workers.filter((w) => {
       if (selectedSlug !== 'all' && w.category?.slug !== selectedSlug) return false;
-      if (minRating > 0 && Number(w.rating) < minRating) return false;
+      const rating = effectiveWorkerRating(w.rating, w.completed_jobs);
+      if (minRating > 0 && rating < minRating) return false;
       if (maxRateLkr > 0 && Number(w.hourly_rate_lkr) > maxRateLkr) return false;
       if (maxDistanceKm > 0 && Number(w.distance_km) > maxDistanceKm) return false;
       if (availableOnly && !w.is_available) return false;
       if (verifiedOnly && !w.is_verified) return false;
-      if (!q) return true;
-      return (
-        w.full_name.toLowerCase().includes(q) ||
-        w.location_area.toLowerCase().includes(q) ||
-        (w.category?.name ?? '').toLowerCase().includes(q) ||
-        w.bio.toLowerCase().includes(q)
-      );
+      return matchesSearchQuery(query, [
+        w.full_name,
+        w.location_area,
+        w.category?.name,
+        w.category?.slug,
+        getCategoryLabel(w.category?.slug, w.category?.name ?? '', language),
+        w.bio,
+      ]);
     });
 
     return [...list].sort((a, b) => {
       if (sortBy === 'distance') return Number(a.distance_km) - Number(b.distance_km);
       if (sortBy === 'rate') return Number(a.hourly_rate_lkr) - Number(b.hourly_rate_lkr);
-      return Number(b.rating) - Number(a.rating);
+      const ratingDiff =
+        effectiveWorkerRating(b.rating, b.completed_jobs) -
+        effectiveWorkerRating(a.rating, a.completed_jobs);
+      if (ratingDiff !== 0) return ratingDiff;
+      return Number(a.distance_km) - Number(b.distance_km);
     });
-  }, [availableOnly, maxDistanceKm, maxRateLkr, minRating, query, selectedSlug, sortBy, verifiedOnly, workers]);
+  }, [availableOnly, language, maxDistanceKm, maxRateLkr, minRating, query, selectedSlug, sortBy, verifiedOnly, workers]);
 
   const workerCountBySlug = useMemo(() => {
     const map = new Map<string, number>();
@@ -331,7 +332,11 @@ export default function BrowseScreen() {
   }, [workers]);
 
   const availableTodayWorkers = useMemo(
-    () => workers.filter((w) => w.is_available).slice(0, 4),
+    () =>
+      [...workers]
+        .filter((w) => w.is_available)
+        .sort((a, b) => Number(a.distance_km) - Number(b.distance_km))
+        .slice(0, 4),
     [workers]
   );
 

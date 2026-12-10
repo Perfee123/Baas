@@ -35,6 +35,7 @@ import { useAppState } from '@/context/AppStateContext';
 import { useLanguage } from '@/context/LanguageContext';
 import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess, hapticWarning } from '@/utils/haptics';
+import { useAndroidKeyboardLift } from '@/utils/useAndroidKeyboardLift';
 import { formatLkr } from '@/utils/validation';
 
 import { DirectBookingChat } from '@/components/marketplace/DirectBookingChat';
@@ -75,6 +76,7 @@ function DemoChatPage() {
   } = useAppState();
 
   const scrollRef = useRef<ScrollView>(null);
+  const { keyboardLift, onRootLayout } = useAndroidKeyboardLift();
   const [draft, setDraft] = useState('');
   const [negotiatingApprovalId, setNegotiatingApprovalId] = useState<string | null>(null);
   const [counterOfferAmount, setCounterOfferAmount] = useState('');
@@ -110,7 +112,7 @@ function DemoChatPage() {
       is_available: true,
       bio: 'Verified Baas specialist serving Colombo homes and businesses with transparent LKR rates.',
       portfolio_urls: [
-        'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=600',
+        'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/3134c0b4-dae0-400c-9903-0f8e6956108e/work-1.jpg?v=20261209',
       ],
       created_at: '',
       updated_at: '',
@@ -253,7 +255,7 @@ function DemoChatPage() {
   }
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View onLayout={onRootLayout} style={[styles.root, { paddingTop: insets.top }]}>
       {/* Dedicated Full-Screen Chat Header */}
       <View style={styles.chatHeader}>
         <Pressable
@@ -291,7 +293,7 @@ function DemoChatPage() {
       </View>
 
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[styles.flex, keyboardLift > 0 && { paddingBottom: keyboardLift }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}
@@ -594,7 +596,7 @@ function DemoChatPage() {
         <View
           style={[
             styles.composerBar,
-            { paddingBottom: Math.max(12, insets.bottom + 8) },
+            { paddingBottom: keyboardLift > 0 ? 12 : Math.max(12, insets.bottom + 8) },
           ]}>
           <View style={styles.composerBox}>
             <Pressable

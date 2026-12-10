@@ -77,9 +77,12 @@ export function DirectBookingPayments({ id, status, payment, canPay, initialStag
     }
   }, [savedCards, selectedCardId]);
 
+  const isDepositStage = available?.stage === 'deposit';
+  const effectiveMethod: PaymentChoice = isDepositStage ? 'cash' : method;
+
   async function submit(outcome: SimulatedPaymentOutcome) {
     if (!available || submitting.current) return;
-    if (method === 'card' && !selectedCardId) {
+    if (effectiveMethod === 'card' && !selectedCardId) {
       setCardError(t('selectCardError'));
       return;
     }
@@ -192,7 +195,19 @@ export function DirectBookingPayments({ id, status, payment, canPay, initialStag
             <View style={styles.paymentMethodSection}>
               <Text style={styles.methodSectionTitle}>{t('paymentMethodTitle')}</Text>
 
-              <View style={styles.methodGrid}>
+              {isDepositStage ? (
+                <View style={styles.cashInstructionsCard}>
+                  <View style={styles.cashHeaderRow}>
+                    <View style={styles.cashHeaderLeft}>
+                      <Banknote size={18} color={Colors.secondary} />
+                      <Text style={styles.cashHeaderTitle}>{t('cashUpfrontTitle')}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.cashBodyText}>• {t('cashUpfrontDesc')}</Text>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.methodGrid}>
                 <Pressable
                   onPress={() => {
                     hapticSelect();
@@ -329,17 +344,19 @@ export function DirectBookingPayments({ id, status, payment, canPay, initialStag
                   <Text style={styles.cashBodyText}>• {t('cashOnCompletionStep2')}</Text>
                 </View>
               )}
+                </>
+              )}
 
               {confirmationError ? (
                 <StatusBanner message={t('directActionFailed')} tone="error" />
               ) : null}
 
               <Button
-                label={`${t(method === 'cash' ? 'confirmCashBooking' : payLabel[available.stage])} · ${formatAmount(available.amount)}`}
+                label={`${t(isDepositStage ? 'confirmCashUpfront' : effectiveMethod === 'cash' ? 'confirmCashBooking' : payLabel[available.stage])} · ${formatAmount(available.amount)}`}
                 loading={Boolean(pending)}
                 disabled={Boolean(pending)}
                 leftIcon={
-                  method === 'card' ? (
+                  effectiveMethod === 'card' ? (
                     <CreditCard size={17} color={Colors.textInverse} />
                   ) : (
                     <Banknote size={17} color={Colors.textInverse} />

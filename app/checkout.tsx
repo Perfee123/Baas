@@ -936,18 +936,21 @@ export default function CheckoutScreen() {
             </Text>
           </View>
 
-          <Button
-            label={
-              isGigMode
-                ? `${t('payAndPostGig')} • ${formatLkr(totalAmount)}`
-                : effectiveMethod === 'cash'
-                  ? `${t('confirmCashBooking')} • ${formatLkr(totalAmount)}`
-                  : `${t('completePayment')} • ${formatLkr(totalAmount)}`
-            }
-            onPress={() => void handlePay()}
-          />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <View style={[styles.stickyFooter, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+        <Button
+          label={
+            isGigMode
+              ? `${t('payAndPostGig')} • ${formatLkr(totalAmount)}`
+              : effectiveMethod === 'cash'
+                ? `${t('confirmCashBooking')} • ${formatLkr(totalAmount)}`
+                : `${t('completePayment')} • ${formatLkr(totalAmount)}`
+          }
+          onPress={() => void handlePay()}
+        />
+      </View>
 
       {/* Cash on Completion Info Dropup */}
       <BottomSheetModal visible={cashInfoOpen} onClose={() => setCashInfoOpen(false)}>
@@ -1684,5 +1687,12 @@ const styles = StyleSheet.create({
   },
   sheetFooterBtn: {
     marginTop: Spacing.xs,
+  },
+  stickyFooter: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
   },
 });

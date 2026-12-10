@@ -16,6 +16,7 @@ import {
   type SavedCard,
 } from '@/lib/customerPrefs';
 import { supabase } from '@/lib/supabase';
+import { calculateDistanceKm, tryResolveAreaCoordinates } from '@/utils/locationCoords';
 import { useAuth } from '@/context/AuthContext';
 import type {
   ApprovalStatus,
@@ -116,17 +117,18 @@ export interface GigOfferItem {
 }
 
 const JOBS_STORAGE_KEY = 'baas.customerJobs.v3';
+const PUBLIC_GIGS_STORAGE_KEY = 'baas.publicOpenGigs.v1';
 const THREADS_STORAGE_KEY = 'baas.chatThreads.v3';
 const GIG_OFFERS_STORAGE_KEY = 'baas.gigOffers.v1';
 
 const INITIAL_JOBS: CustomerJobItem[] = [
   {
     id: 'job-demo-1',
-    workerId: '99759d8f-e8cc-4cf2-a94f-1a25adff2623',
-    workerName: 'Saman Kumara',
+    workerId: '3458479a-f0ca-4b0e-95c3-2462a24dce1d',
+    workerName: 'Nimal Jayasinghe',
     workerRole: 'Expert Plumber',
     workerAvatar:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/e24de9e1-6df4-4866-a336-b4add66b91d0/avatar.jpg?v=20261209',
     categoryId: '06d6acae-2087-4713-acbf-fa9ec9b04e9b',
     categoryName: 'Plumber',
     bookingType: 'direct',
@@ -136,7 +138,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Today',
     scheduledTimeLabel: '10:30 AM',
-    hourlyRateLkr: 2000,
+    hourlyRateLkr: 2100,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 1000,
     estimatedHours: 2,
@@ -147,12 +149,12 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-4',
-    workerId: '7f14b210-3a2c-4c8d-9b21-109a3c4d8811',
-    workerName: 'Ruwan Perera',
+    workerId: 'ccb77fca-7ee5-41d1-a168-822050c07c44',
+    workerName: 'Kasun Wickramasinghe',
     workerRole: 'Master Electrician',
     workerAvatar:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-    categoryId: '18f40b21-7a91-4d8e-b3d1-1a92c40e9112',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
+    categoryId: 'acc04704-fa55-43e2-a81d-096177ef0328',
     categoryName: 'Electrician',
     bookingType: 'direct',
     title: 'Main DB Breaker & Surge Protector Install',
@@ -173,11 +175,11 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-2',
-    workerId: '592c2feb-b375-4be2-bfb4-1f2a79935328',
+    workerId: 'b97b791b-f317-4f48-9462-c97a71b11c84',
     workerName: 'Dinesh Karunaratne',
     workerRole: 'AC Technician',
     workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/91a72f92-10de-410c-8961-8b0a56724d77/avatar.jpg?v=20261209',
     categoryId: '35052b75-e7ec-4c89-bd8b-b7df92757d1c',
     categoryName: 'AC Technician',
     bookingType: 'direct',
@@ -187,7 +189,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Tomorrow',
     scheduledTimeLabel: '10:00 AM',
-    hourlyRateLkr: 2500,
+    hourlyRateLkr: 2600,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 0,
     estimatedHours: 1.5,
@@ -198,12 +200,12 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-5',
-    workerId: '8b31e024-5c11-4f9e-8d12-34a1c9b27702',
-    workerName: 'Kasun Fernando',
+    workerId: '49ea4d09-58be-46b4-91a1-93cc0aa633d3',
+    workerName: 'Chamara Bandara',
     workerRole: 'Senior Carpenter',
     workerAvatar:
-      'https://images.unsplash.com/photo-1534030347209-467a5b0ad3e6?auto=format&fit=crop&w=400&q=80',
-    categoryId: '4a901c33-1122-4b55-9c12-7d8e1a22b301',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/511606d3-8ccf-4810-b79e-62dbda3e8e47/avatar.jpg?v=20261209',
+    categoryId: 'eddbad1c-b009-4327-9d00-b3ae17bc124d',
     categoryName: 'Carpenter',
     bookingType: 'direct',
     title: 'Teak Pantry Cupboard Hinge & Drawer Repair',
@@ -212,7 +214,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '18 Pedris Road, Colombo 03',
     scheduledDateLabel: 'Fri',
     scheduledTimeLabel: '9:30 AM',
-    hourlyRateLkr: 2200,
+    hourlyRateLkr: 2300,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 750,
     estimatedHours: 2,
@@ -404,11 +406,11 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-3',
-    workerId: '05b64ad6-623e-49ec-a952-b533bf63e854',
-    workerName: 'Nimal Jayawardena',
+    workerId: '3458479a-f0ca-4b0e-95c3-2462a24dce1d',
+    workerName: 'Nimal Jayasinghe',
     workerRole: 'Master Plumber',
     workerAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/e24de9e1-6df4-4866-a336-b4add66b91d0/avatar.jpg?v=20261209',
     categoryId: '06d6acae-2087-4713-acbf-fa9ec9b04e9b',
     categoryName: 'Plumber',
     bookingType: 'direct',
@@ -417,7 +419,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '18 Pedris Road, Colombo 03',
     scheduledDateLabel: 'Mon',
     scheduledTimeLabel: '2:00 PM',
-    hourlyRateLkr: 2000,
+    hourlyRateLkr: 2100,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 650,
     estimatedHours: 1,
@@ -429,12 +431,12 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-6',
-    workerId: '2c88f910-12a4-4e33-9b81-5e6f7a8b9c03',
-    workerName: 'Chamara Bandara',
+    workerId: '25ca0627-a7b0-4bd6-8ab9-f9fb491b7e6d',
+    workerName: 'Ruwan Perera',
     workerRole: 'Exterior Painter',
     workerAvatar:
-      'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=400&q=80',
-    categoryId: '7d55a112-8899-4a01-9f22-3c4d5e6f7a02',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/6a6cdeff-f408-4828-8764-e5220107705a/avatar.jpg?v=20261209',
+    categoryId: '9714a3b7-162d-4595-9687-67119a3c84b4',
     categoryName: 'Painter',
     bookingType: 'direct',
     title: 'Balcony Waterproofing & Weathercoat',
@@ -443,7 +445,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Last Fri',
     scheduledTimeLabel: '9:00 AM',
-    hourlyRateLkr: 2200,
+    hourlyRateLkr: 1950,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 2400,
     estimatedHours: 3,
@@ -455,11 +457,11 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-7',
-    workerId: '592c2feb-b375-4be2-bfb4-1f2a79935328',
+    workerId: 'b97b791b-f317-4f48-9462-c97a71b11c84',
     workerName: 'Dinesh Karunaratne',
     workerRole: 'AC Technician',
     workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/91a72f92-10de-410c-8961-8b0a56724d77/avatar.jpg?v=20261209',
     categoryId: '35052b75-e7ec-4c89-bd8b-b7df92757d1c',
     categoryName: 'AC Technician',
     bookingType: 'direct',
@@ -469,7 +471,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: 'Level 12, World Trade Center, Colombo 01',
     scheduledDateLabel: 'Nov 24',
     scheduledTimeLabel: '11:00 AM',
-    hourlyRateLkr: 2500,
+    hourlyRateLkr: 2600,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 1200,
     estimatedHours: 1.5,
@@ -485,12 +487,12 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-8',
-    workerId: '7f14b210-3a2c-4c8d-9b21-109a3c4d8811',
-    workerName: 'Ruwan Perera',
+    workerId: 'ccb77fca-7ee5-41d1-a168-822050c07c44',
+    workerName: 'Kasun Wickramasinghe',
     workerRole: 'Master Electrician',
     workerAvatar:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-    categoryId: '18f40b21-7a91-4d8e-b3d1-1a92c40e9112',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
+    categoryId: 'acc04704-fa55-43e2-a81d-096177ef0328',
     categoryName: 'Electrician',
     bookingType: 'direct',
     title: 'Smart Doorbell & Porch Sensor Setup',
@@ -515,12 +517,12 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-9',
-    workerId: '8b31e024-5c11-4f9e-8d12-34a1c9b27702',
-    workerName: 'Kasun Fernando',
+    workerId: '49ea4d09-58be-46b4-91a1-93cc0aa633d3',
+    workerName: 'Chamara Bandara',
     workerRole: 'Senior Carpenter',
     workerAvatar:
-      'https://images.unsplash.com/photo-1534030347209-467a5b0ad3e6?auto=format&fit=crop&w=400&q=80',
-    categoryId: '4a901c33-1122-4b55-9c12-7d8e1a22b301',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/511606d3-8ccf-4810-b79e-62dbda3e8e47/avatar.jpg?v=20261209',
+    categoryId: 'eddbad1c-b009-4327-9d00-b3ae17bc124d',
     categoryName: 'Carpenter',
     bookingType: 'direct',
     title: 'Main Teak Door Planing & Lock Alignment',
@@ -529,7 +531,7 @@ const INITIAL_JOBS: CustomerJobItem[] = [
     address: '18 Pedris Road, Colombo 03',
     scheduledDateLabel: 'Nov 10',
     scheduledTimeLabel: '10:00 AM',
-    hourlyRateLkr: 2200,
+    hourlyRateLkr: 2300,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 450,
     estimatedHours: 2,
@@ -541,21 +543,21 @@ const INITIAL_JOBS: CustomerJobItem[] = [
   },
   {
     id: 'job-demo-cancelled-1',
-    workerId: '99759d8f-e8cc-4cf2-a94f-1a25adff2623',
+    workerId: '7455dfa7-ba15-43b4-9d88-5eb2ae7486f3',
     workerName: 'Saman Kumara',
-    workerRole: 'Expert Plumber',
+    workerRole: 'Gardener',
     workerAvatar:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
-    categoryId: '06d6acae-2087-4713-acbf-fa9ec9b04e9b',
-    categoryName: 'Plumber',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/7df82450-5291-42cd-83e0-9c4bfffd1203/avatar.jpg?v=20261209',
+    categoryId: '9d2fac15-278f-4f94-9622-df5e08229bb1',
+    categoryName: 'Gardener',
     bookingType: 'direct',
-    title: 'Outdoor Pressure Pump Check Valve',
+    title: 'Garden Hedge & Lawn Cleanup',
     description:
-      'Check non-return brass valve on the rooftop water pressure booster and replace worn washer.',
+      'Trim boundary bougainvillea hedge and clear front lawn trimmings.',
     address: '123 Sample Street, Colombo 05',
     scheduledDateLabel: 'Yesterday',
     scheduledTimeLabel: '3:00 PM',
-    hourlyRateLkr: 2000,
+    hourlyRateLkr: 1700,
     priorityBoostLkr: 0,
     upfrontMaterialLkr: 0,
     estimatedHours: 1,
@@ -580,7 +582,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: 'ccb77fca-7ee5-41d1-a168-822050c07c44',
     workerName: 'Kasun Wickramasinghe',
     workerAvatar:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
     workerRating: 4.9,
     workerCategory: 'Electrician',
     quotedLkr: 4500,
@@ -595,7 +597,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: 'c8b19a94-57dc-423c-b197-66541c90fa37',
     workerName: 'Tharindu Silva',
     workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/0316918e-cfa4-42a6-9038-296fd04cf36f/avatar.jpg?v=20261209',
     workerRating: 4.7,
     workerCategory: 'Electrician',
     quotedLkr: 4800,
@@ -610,7 +612,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: '3458479a-f0ca-4b0e-95c3-2462a24dce1d',
     workerName: 'Nimal Jayasinghe',
     workerAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/e24de9e1-6df4-4866-a336-b4add66b91d0/avatar.jpg?v=20261209',
     workerRating: 4.8,
     workerCategory: 'Plumber',
     quotedLkr: 4800,
@@ -625,7 +627,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: '8653e6ba-841f-4e79-aeaf-b4bfa1d8ebc3',
     workerName: 'Asela Gunasekara',
     workerAvatar:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/720ce502-e3ee-4e56-86e6-6b362860d853/avatar.jpg?v=20261209',
     workerRating: 4.9,
     workerCategory: 'AC Technician',
     quotedLkr: 7200,
@@ -640,7 +642,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: 'b97b791b-f317-4f48-9462-c97a71b11c84',
     workerName: 'Dinesh Karunaratne',
     workerAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/91a72f92-10de-410c-8961-8b0a56724d77/avatar.jpg?v=20261209',
     workerRating: 4.8,
     workerCategory: 'AC Technician',
     quotedLkr: 7800,
@@ -655,7 +657,7 @@ const INITIAL_GIG_OFFERS: GigOfferItem[] = [
     workerId: '25ca0627-a7b0-4bd6-8ab9-f9fb491b7e6d',
     workerName: 'Ruwan Perera',
     workerAvatar:
-      'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=400&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/6a6cdeff-f408-4828-8764-e5220107705a/avatar.jpg?v=20261209',
     workerRating: 4.8,
     workerCategory: 'Painter',
     quotedLkr: 8200,
@@ -701,6 +703,7 @@ interface AppStateContextValue {
   activeAddress: SavedAddress;
   selectAddress: (id: string) => Promise<void>;
   addAddress: (addr: Omit<SavedAddress, 'id'>) => Promise<SavedAddress>;
+  saveHomeAddress: (addr: { line: string; latitude?: number; longitude?: number }) => Promise<void>;
   removeAddress: (id: string) => Promise<void>;
 
   savedCards: SavedCard[];
@@ -713,6 +716,7 @@ interface AppStateContextValue {
   addRecentContact: (workerId: string) => Promise<void>;
 
   jobs: CustomerJobItem[];
+  publicGigs: CustomerJobItem[];
   createBooking: (input: CreateBookingInput) => Promise<{ job: CustomerJobItem; thread: ChatThreadItem }>;
   createGig: (input: CreateGigInput) => Promise<CustomerJobItem>;
   updateGig: (
@@ -765,13 +769,34 @@ function nowTimeLabel(): string {
   return `${hours}:${mins} ${ampm}`;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: string) => UUID_PATTERN.test(value);
+
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const { profile, sessionId } = useAuth();
+  const { client, profile, sessionId } = useAuth();
   const profileId = profile?.id ?? 'guest';
-  return <ScopedAppStateProvider key={`${sessionId ?? 'guest'}:${profileId}`} profileId={profileId}>{children}</ScopedAppStateProvider>;
+  return (
+    <ScopedAppStateProvider
+      key={`${sessionId ?? 'guest'}:${profileId}`}
+      client={client}
+      profileId={profileId}
+      homeAddress={profile?.homeAddress ?? null}>
+      {children}
+    </ScopedAppStateProvider>
+  );
 }
 
-function ScopedAppStateProvider({ children, profileId }: { children: React.ReactNode; profileId: string }) {
+function ScopedAppStateProvider({
+  children,
+  client,
+  profileId,
+  homeAddress,
+}: {
+  children: React.ReactNode;
+  client: ReturnType<typeof useAuth>['client'];
+  profileId: string;
+  homeAddress: string | null;
+}) {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [marketplaceLoading, setMarketplaceLoading] = useState(true);
@@ -781,9 +806,10 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
   const [activeAddressId, setActiveAddressId] = useState<string>(DEFAULT_ADDRESSES[0].id);
   const [savedCards, setSavedCards] = useState<SavedCard[]>(DEFAULT_CARDS);
   const [recentContactIds, setRecentContactIds] = useState<string[]>([]);
-  const [jobs, setJobs] = useState<CustomerJobItem[]>(INITIAL_JOBS);
+  const [jobs, setJobs] = useState<CustomerJobItem[]>([]);
+  const [publicGigs, setPublicGigs] = useState<CustomerJobItem[]>([]);
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
-  const [gigOffers, setGigOffers] = useState<GigOfferItem[]>(INITIAL_GIG_OFFERS);
+  const [gigOffers, setGigOffers] = useState<GigOfferItem[]>([]);
 
   const refreshMarketplace = useCallback(async () => {
     setMarketplaceError(null);
@@ -804,8 +830,142 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       if (catRes.error) throw catRes.error;
       if (workerRes.error) throw workerRes.error;
 
-      setCategories((catRes.data as ServiceCategory[]) ?? []);
+      const nextCats = (catRes.data as ServiceCategory[]) ?? [];
+      setCategories(nextCats);
       setWorkers((workerRes.data as Worker[]) ?? []);
+
+      if (profileId !== 'guest') {
+        const [gigsRes, offersRes] = await Promise.all([
+          client.rpc('list_public_gigs').retry(false),
+          client.from('gig_offers').select('*').order('created_at', { ascending: false }),
+        ]);
+
+        if (!gigsRes.error && Array.isArray(gigsRes.data)) {
+          const catMap = new Map(nextCats.map((c) => [c.id, c]));
+          const mappedRemote = gigsRes.data.map((row) => {
+            const r = row as {
+              id: string;
+              customer_id: string;
+              worker_id: string | null;
+              category_id: string;
+              title: string;
+              description: string;
+              issue_description: string | null;
+              address: string;
+              hourly_rate_lkr: number;
+              total_amount_lkr: number | null;
+              upfront_requested_lkr: number;
+              status: string;
+              payment_status: string;
+              payment_method: string | null;
+              photo_urls: string[] | null;
+              created_at: string;
+            };
+            const cat = catMap.get(r.category_id);
+            const parts = (r.issue_description ?? '').split(' · ');
+            const boost = Number(r.upfront_requested_lkr ?? 0);
+            const item: CustomerJobItem = {
+              id: r.id,
+              workerId: r.worker_id,
+              workerName: boost > 0 ? 'Priority Matching...' : 'Open to Nearby Pros',
+              workerRole: cat?.name ?? 'Specialist',
+              workerAvatar: null,
+              categoryId: r.category_id,
+              categoryName: cat?.name ?? 'Specialist',
+              bookingType: 'public_post',
+              title: r.title,
+              description: r.description,
+              address: r.address,
+              scheduledDateLabel: parts[0] || 'Flexible',
+              scheduledTimeLabel: parts[1] || 'In-App Chat',
+              hourlyRateLkr: Number(r.hourly_rate_lkr ?? cat?.base_hourly_rate_lkr ?? 2000),
+              budgetLkr: Number(r.total_amount_lkr ?? r.hourly_rate_lkr ?? 2000),
+              priorityBoostLkr: boost,
+              upfrontMaterialLkr: 0,
+              estimatedHours: 1,
+              status: 'open',
+              isGigPaused: r.status === 'pending_approval',
+              paymentStatus: (r.payment_status as CustomerJobItem['paymentStatus']) ?? 'unpaid',
+              paymentMethod: (r.payment_method as PaymentMethod | undefined) ?? undefined,
+              photoUrls: Array.isArray(r.photo_urls) ? r.photo_urls : [],
+              createdAt: r.created_at,
+            };
+            return { item, customerId: r.customer_id };
+          });
+
+          const openRemote = mappedRemote
+            .filter((x) => !x.item.isGigPaused)
+            .map((x) => x.item);
+          const remoteTitleSet = new Set(
+            mappedRemote.map((x) => x.item.title.trim().toLowerCase())
+          );
+          setPublicGigs((prev) => {
+            const localOnly = prev.filter(
+              (g) =>
+                !isUuid(g.id) &&
+                g.status === 'open' &&
+                !remoteTitleSet.has(g.title.trim().toLowerCase())
+            );
+            return [...openRemote, ...localOnly];
+          });
+
+          const ownRemote = mappedRemote
+            .filter((x) => x.customerId === profileId)
+            .map((x) => x.item);
+          const ownRemoteTitleSet = new Set(
+            ownRemote.map((x) => x.title.trim().toLowerCase())
+          );
+          setJobs((prev) => {
+            const nonRemote = prev.filter(
+              (j) =>
+                !(j.bookingType === 'public_post' && isUuid(j.id)) &&
+                !(
+                  j.bookingType === 'public_post' &&
+                  !isUuid(j.id) &&
+                  ownRemoteTitleSet.has(j.title.trim().toLowerCase())
+                )
+            );
+            return [...ownRemote, ...nonRemote];
+          });
+        }
+
+        if (!offersRes.error && Array.isArray(offersRes.data)) {
+          const mappedOffers: GigOfferItem[] = offersRes.data.map((row) => {
+            const o = row as {
+              id: string;
+              job_id: string;
+              worker_id: string;
+              worker_name: string;
+              worker_avatar: string | null;
+              worker_rating: number;
+              worker_category: string;
+              quoted_lkr: number;
+              eta_label: string;
+              note: string;
+              status: GigOfferItem['status'];
+              created_at: string;
+            };
+            return {
+              id: o.id,
+              gigId: o.job_id,
+              workerId: o.worker_id,
+              workerName: o.worker_name,
+              workerAvatar: o.worker_avatar,
+              workerRating: Number(o.worker_rating ?? 0),
+              workerCategory: o.worker_category,
+              quotedLkr: Number(o.quoted_lkr),
+              etaLabel: o.eta_label,
+              note: o.note ?? '',
+              status: o.status,
+              createdAt: o.created_at,
+            };
+          });
+          setGigOffers((prev) => {
+            const localOnly = prev.filter((o) => !isUuid(o.gigId));
+            return [...mappedOffers, ...localOnly];
+          });
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load professionals.';
       const isNetworkErr =
@@ -820,7 +980,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
     } finally {
       setMarketplaceLoading(false);
     }
-  }, []);
+  }, [client, profileId]);
 
   useEffect(() => {
     void refreshMarketplace();
@@ -831,18 +991,83 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       getSavedCards(profileId),
       getRecentContactIds(profileId),
       AsyncStorage.getItem(accountStorageKey(profileId, JOBS_STORAGE_KEY)),
+      AsyncStorage.getItem(PUBLIC_GIGS_STORAGE_KEY),
       AsyncStorage.getItem(accountStorageKey(profileId, THREADS_STORAGE_KEY)),
       AsyncStorage.getItem(GIG_OFFERS_STORAGE_KEY),
     ])
-      .then(([addrs, activeId, cards, recentIds, rawJobs, rawThreads, rawOffers]) => {
-        setSavedAddresses(addrs.length > 0 ? addrs : DEFAULT_ADDRESSES);
-        setActiveAddressId(activeId);
+      .then(([addrs, activeId, cards, recentIds, rawJobs, rawPublicGigs, rawThreads, rawOffers]) => {
+        if (addrs.length > 0) {
+          setSavedAddresses(addrs);
+          setActiveAddressId(activeId || addrs[0].id);
+        } else if (homeAddress?.trim()) {
+          const seeded: SavedAddress[] = [
+            {
+              id: 'addr-home',
+              label: 'Home',
+              line: homeAddress.trim(),
+              latitude: DEFAULT_ADDRESSES[0].latitude,
+              longitude: DEFAULT_ADDRESSES[0].longitude,
+            },
+          ];
+          setSavedAddresses(seeded);
+          setActiveAddressId('addr-home');
+          void Promise.all([
+            saveSavedAddresses(profileId, seeded),
+            saveActiveAddressId(profileId, 'addr-home'),
+          ]);
+        } else {
+          setSavedAddresses(DEFAULT_ADDRESSES);
+          setActiveAddressId(DEFAULT_ADDRESSES[0].id);
+        }
         setSavedCards(cards.length > 0 ? cards : DEFAULT_CARDS);
         setRecentContactIds(recentIds);
         if (rawJobs) {
           try {
             const parsed = JSON.parse(rawJobs) as CustomerJobItem[];
-            if (Array.isArray(parsed) && parsed.length > 0) setJobs(parsed);
+            if (Array.isArray(parsed)) {
+              const cleaned = parsed.filter(
+                (j) => !j.id.startsWith('job-demo-') && !j.id.startsWith('gig-demo-')
+              );
+              setJobs((prev) => {
+                const remotePublic = prev.filter(
+                  (j) => j.bookingType === 'public_post' && isUuid(j.id)
+                );
+                const remoteTitles = new Set(
+                  remotePublic.map((j) => j.title.trim().toLowerCase())
+                );
+                const localRemaining = cleaned.filter(
+                  (j) =>
+                    !(j.bookingType === 'public_post' && isUuid(j.id)) &&
+                    !(
+                      j.bookingType === 'public_post' &&
+                      remoteTitles.has(j.title.trim().toLowerCase())
+                    )
+                );
+                return [...remotePublic, ...localRemaining];
+              });
+            }
+          } catch {
+            // keep default
+          }
+        }
+        if (rawPublicGigs) {
+          try {
+            const parsed = JSON.parse(rawPublicGigs) as CustomerJobItem[];
+            if (Array.isArray(parsed)) {
+              const cleaned = parsed.filter(
+                (j) => !j.id.startsWith('job-demo-') && !j.id.startsWith('gig-demo-')
+              );
+              setPublicGigs((prev) => {
+                const remotePublic = prev.filter((g) => isUuid(g.id));
+                const remoteTitles = new Set(
+                  remotePublic.map((g) => g.title.trim().toLowerCase())
+                );
+                const localRemaining = cleaned.filter(
+                  (g) => !isUuid(g.id) && !remoteTitles.has(g.title.trim().toLowerCase())
+                );
+                return [...remotePublic, ...localRemaining];
+              });
+            }
           } catch {
             // keep default
           }
@@ -858,7 +1083,9 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         if (rawOffers) {
           try {
             const parsed = JSON.parse(rawOffers) as GigOfferItem[];
-            if (Array.isArray(parsed) && parsed.length > 0) setGigOffers(parsed);
+            if (Array.isArray(parsed)) {
+              setGigOffers(parsed.filter((o) => !o.id.startsWith('offer-demo-')));
+            }
           } catch {
             // keep default
           }
@@ -867,14 +1094,27 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       .catch(() => {
         // Keep in-memory defaults if local storage is unavailable
       });
-  }, [profileId, refreshMarketplace]);
+  }, [homeAddress, profileId, refreshMarketplace]);
 
   const persistJobs = useCallback((next: CustomerJobItem[]) => {
     setJobs(next);
     void AsyncStorage.setItem(accountStorageKey(profileId, JOBS_STORAGE_KEY), JSON.stringify(next)).catch(() => {
       // Non-fatal persistence error
     });
-  }, [profileId]);
+    const ownIds = new Set(jobs.map((j) => j.id));
+    next.forEach((j) => ownIds.add(j.id));
+    const nextOwnPublic = next.filter(
+      (j) => j.bookingType === 'public_post' && j.status === 'open'
+    );
+    const mergedPublic = [
+      ...nextOwnPublic,
+      ...publicGigs.filter((g) => !ownIds.has(g.id) && g.status === 'open'),
+    ];
+    setPublicGigs(mergedPublic);
+    void AsyncStorage.setItem(PUBLIC_GIGS_STORAGE_KEY, JSON.stringify(mergedPublic)).catch(() => {
+      // Non-fatal persistence error
+    });
+  }, [jobs, profileId, publicGigs]);
 
   const persistThreads = useCallback((next: ChatThreadItem[]) => {
     setThreads(next);
@@ -906,9 +1146,20 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         ...gigOffers.filter((o) => !(o.gigId === input.gigId && o.workerId === input.workerId)),
       ];
       persistGigOffers(next);
+      if (isUuid(input.gigId)) {
+        void client
+          .rpc('submit_gig_offer', {
+            p_job_id: input.gigId,
+            p_quoted_lkr: input.quotedLkr,
+            p_eta_label: input.etaLabel,
+            p_note: input.note,
+          })
+          .retry(false)
+          .then(() => undefined, () => undefined);
+      }
       return nextOffer;
     },
-    [gigOffers, persistGigOffers]
+    [client, gigOffers, persistGigOffers]
   );
 
   const withdrawGigOffer = useCallback(
@@ -916,14 +1167,36 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       persistGigOffers(
         gigOffers.filter((o) => !(o.gigId === gigId && o.workerId === workerId))
       );
+      if (isUuid(gigId)) {
+        void client
+          .rpc('withdraw_gig_offer', { p_job_id: gigId })
+          .retry(false)
+          .then(() => undefined, () => undefined);
+      }
     },
-    [gigOffers, persistGigOffers]
+    [client, gigOffers, persistGigOffers]
   );
 
   const activeAddress = useMemo(
     () => savedAddresses.find((a) => a.id === activeAddressId) ?? savedAddresses[0] ?? DEFAULT_ADDRESSES[0],
     [activeAddressId, savedAddresses]
   );
+
+  const workersWithDistance = useMemo(() => {
+    const userCoords =
+      activeAddress.latitude != null && activeAddress.longitude != null
+        ? { latitude: activeAddress.latitude, longitude: activeAddress.longitude }
+        : tryResolveAreaCoordinates(activeAddress.line);
+    if (!userCoords) return workers;
+    return workers.map((worker) => {
+      const workerCoords = tryResolveAreaCoordinates(worker.location_area);
+      if (!workerCoords) return worker;
+      return {
+        ...worker,
+        distance_km: calculateDistanceKm(userCoords, workerCoords),
+      };
+    });
+  }, [activeAddress, workers]);
 
   const selectAddress = useCallback(async (id: string) => {
     await saveActiveAddressId(profileId, id);
@@ -941,6 +1214,29 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       setSavedAddresses(next);
       setActiveAddressId(created.id);
       return created;
+    },
+    [profileId, savedAddresses]
+  );
+
+  const saveHomeAddress = useCallback(
+    async (addr: { line: string; latitude?: number; longitude?: number }) => {
+      const homeEntry: SavedAddress = {
+        id: 'addr-home',
+        label: 'Home',
+        line: addr.line,
+        latitude: addr.latitude,
+        longitude: addr.longitude,
+      };
+      const hasHome = savedAddresses.some((a) => a.id === 'addr-home');
+      const next = hasHome
+        ? savedAddresses.map((a) => (a.id === 'addr-home' ? homeEntry : a))
+        : [homeEntry, ...savedAddresses];
+      await Promise.all([
+        saveSavedAddresses(profileId, next),
+        saveActiveAddressId(profileId, 'addr-home'),
+      ]);
+      setSavedAddresses(next);
+      setActiveAddressId('addr-home');
     },
     [profileId, savedAddresses]
   );
@@ -1060,7 +1356,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         workerRole: roleTitle,
         workerAvatar:
           input.worker.avatar_url ??
-          'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+          'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
         status: 'active',
         etaText: `Scheduled ${input.dateLabel} • ${input.timeLabel}`,
         lastMessage: 'Booking request sent with details.',
@@ -1127,8 +1423,31 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
           : input.priorityBoost
             ? 500
             : 0;
+      let gigId = `gig-${Date.now()}`;
+      try {
+        const { data: remoteId, error } = await client
+          .rpc('create_public_gig', {
+            p_category_id: input.category.id,
+            p_title: input.title,
+            p_description: input.description,
+            p_address: input.address,
+            p_budget_lkr: input.budgetLkr,
+            p_priority_boost_lkr: boost,
+            p_scheduled_date_label: input.scheduledDateLabel,
+            p_scheduled_time_label: input.scheduledTimeLabel,
+            p_payment_status: input.paymentStatus ?? 'unpaid',
+            p_payment_method: input.paymentMethod ?? null,
+            p_photo_urls: input.photoUrls ?? [],
+          })
+          .retry(false);
+        if (!error && typeof remoteId === 'string' && remoteId) {
+          gigId = remoteId;
+        }
+      } catch {
+        // Fall back to local gig ID if offline
+      }
       const newGig: CustomerJobItem = {
-        id: `gig-${Date.now()}`,
+        id: gigId,
         workerId: null,
         workerName: boost > 0 ? 'Priority Matching...' : 'Open to Nearby Pros',
         workerRole: input.category.name,
@@ -1155,7 +1474,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       persistJobs([newGig, ...jobs]);
       return newGig;
     },
-    [jobs, persistJobs]
+    [client, jobs, persistJobs]
   );
 
   const toggleGigActive = useCallback(
@@ -1164,15 +1483,21 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         j.id === gigId ? { ...j, isGigPaused: !j.isGigPaused } : j
       );
       persistJobs(next);
+      if (isUuid(gigId)) {
+        void client.rpc('toggle_public_gig', { p_job_id: gigId }).retry(false).then(() => undefined, () => undefined);
+      }
     },
-    [jobs, persistJobs]
+    [client, jobs, persistJobs]
   );
 
   const deleteGig = useCallback(
     (gigId: string) => {
       persistJobs(jobs.filter((j) => j.id !== gigId));
+      if (isUuid(gigId)) {
+        void client.rpc('delete_public_gig', { p_job_id: gigId }).retry(false).then(() => undefined, () => undefined);
+      }
     },
-    [jobs, persistJobs]
+    [client, jobs, persistJobs]
   );
 
   const updateGig = useCallback(
@@ -1245,7 +1570,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         workerRole: roleTitle,
         workerAvatar:
           worker.avatar_url ??
-          'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+          'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
         status: 'active',
         lastMessage: `Started conversation with ${worker.full_name}`,
         lastTime: timeStr,
@@ -1483,6 +1808,17 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
             }
           : j
       );
+      if (isUuid(gigId)) {
+        void client
+          .rpc('respond_gig_offer', {
+            p_job_id: gigId,
+            p_worker_id: worker.id,
+            p_decision: 'accepted',
+          })
+          .retry(false)
+          .then(() => undefined, () => undefined);
+      }
+
       persistJobs(nextJobs);
 
       const timeStr = nowTimeLabel();
@@ -1494,7 +1830,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
         workerRole: roleTitle,
         workerAvatar:
           worker.avatar_url ??
-          'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
+          'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/avatars/3134c0b4-dae0-400c-9903-0f8e6956108e/avatar.jpg?v=20261209',
         status: 'active',
         etaText: `Offer accepted • ${formatLkrLocal(quotedLkr)}`,
         lastMessage: `Accepted offer for ${targetGig?.title ?? 'your gig'}.`,
@@ -1514,7 +1850,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       await addRecentContact(worker.id);
       return newThread;
     },
-    [addRecentContact, jobs, persistJobs, persistThreads, threads]
+    [addRecentContact, client, jobs, persistJobs, persistThreads, threads]
   );
 
   const submitReview = useCallback(
@@ -1544,7 +1880,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
   const value = useMemo<AppStateContextValue>(
     () => ({
       categories,
-      workers,
+      workers: workersWithDistance,
       marketplaceLoading,
       marketplaceError,
       refreshMarketplace,
@@ -1552,6 +1888,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       activeAddress,
       selectAddress,
       addAddress,
+      saveHomeAddress,
       removeAddress,
       savedCards,
       addCard,
@@ -1560,6 +1897,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       recentWorkers,
       addRecentContact,
       jobs,
+      publicGigs,
       createBooking,
       createGig,
       updateGig,
@@ -1584,6 +1922,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
     [
       activeAddress,
       addAddress,
+      saveHomeAddress,
       addCard,
       updateCard,
       removeCard,
@@ -1598,6 +1937,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       cancelBooking,
       gigOffers,
       jobs,
+      publicGigs,
       markThreadRead,
       acceptGigOffer,
       marketplaceError,
@@ -1618,7 +1958,7 @@ function ScopedAppStateProvider({ children, profileId }: { children: React.React
       threads,
       unreadChatCount,
       withdrawGigOffer,
-      workers,
+      workersWithDistance,
     ]
   );
 

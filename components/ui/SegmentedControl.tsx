@@ -11,6 +11,7 @@ import { hapticSelect } from '@/utils/haptics';
 interface SegmentOption<T extends string> {
   key: T;
   label: string;
+  badge?: number;
 }
 
 interface SegmentedControlProps<T extends string> {
@@ -64,9 +65,18 @@ export function SegmentedControl<T extends string>({
               }
             }}
             style={styles.item}>
-            <Text numberOfLines={1} style={[styles.label, active && styles.labelActive]}>
-              {option.label}
-            </Text>
+            <View style={styles.itemContent}>
+              <Text numberOfLines={1} style={[styles.label, active && styles.labelActive]}>
+                {option.label}
+              </Text>
+              {option.badge && option.badge > 0 ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>
+                    {option.badge > 9 ? '9+' : option.badge}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           </Pressable>
         );
       })}
@@ -99,7 +109,28 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     alignItems: 'center',
+    justifyContent: 'center',
     zIndex: 1,
+  },
+  itemContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  badge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: Colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 10,
+    color: Colors.textInverse,
   },
   label: {
     fontFamily: Typography.fonts.bodyMedium,

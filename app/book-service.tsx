@@ -54,7 +54,7 @@ import { supabase } from '@/lib/supabase';
 import type { ContactPreference, DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/utils/haptics';
 import { detectCurrentDeviceLocation } from '@/utils/locationHelper';
-import { formatLkr, sanitizeTextInput } from '@/utils/validation';
+import { formatLkr, formatWorkerRating, sanitizeTextInput } from '@/utils/validation';
 
 const WORKER_AVAILABLE_SLOTS = [
   '09:00 AM',
@@ -624,7 +624,9 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
                 <View style={styles.workerStatsLine}>
                   <View style={styles.ratingBadge}>
                     <Star size={11} color={Colors.amber} fill={Colors.amber} />
-                    <Text style={styles.ratingText}>{Number(worker.rating).toFixed(1)}</Text>
+                    <Text style={styles.ratingText}>
+                      {formatWorkerRating(worker.rating, worker.completed_jobs)}
+                    </Text>
                   </View>
                   <Text style={styles.jobsCountText}>
                     {worker.completed_jobs} {t('jobsDone')}
@@ -1067,18 +1069,21 @@ function BookServiceForm({ workerId, fromChat }: { workerId?: string; fromChat: 
             </View>
           </View>
 
-          <Pressable
-            onPress={() => void handleConfirm()}
-            disabled={submitting || !bookingSupport.data || hiring.data !== true}
-            style={[styles.confirmFullBtn, !bookingSupport.data && { opacity: 0.5 }]}>
-            <Text style={styles.confirmFullBtnText}>{t('directSendRequest')}</Text>
-            <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />
-          </Pressable>
-          <Text style={styles.totalHintFooter}>
-            {t('directQuoteBeforeDeposit')}
-          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <View style={[styles.stickyFooter, { paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+        <Pressable
+          onPress={() => void handleConfirm()}
+          disabled={submitting || !bookingSupport.data || hiring.data !== true}
+          style={[styles.confirmFullBtn, !bookingSupport.data && { opacity: 0.5 }]}>
+          <Text style={styles.confirmFullBtnText}>{t('directSendRequest')}</Text>
+          <ArrowRight size={17} color={Colors.textInverse} strokeWidth={2.2} />
+        </Pressable>
+        <Text style={styles.totalHintFooter}>
+          {t('directQuoteBeforeDeposit')}
+        </Text>
+      </View>
 
       <LocationSheet
         visible={locationSheetOpen}
@@ -1695,7 +1700,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.textMuted,
     textAlign: 'center',
-    marginTop: -10,
+    marginTop: 2,
+  },
+  stickyFooter: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
+    gap: 6,
   },
   confirmedRoot: {
     flex: 1,

@@ -13,7 +13,7 @@ import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
 import type { DirectoryWorker as Worker } from '@/types/database';
 import { hapticLight } from '@/utils/haptics';
-import { formatLkr } from '@/utils/validation';
+import { formatLkr, formatWorkerRating } from '@/utils/validation';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -127,7 +127,9 @@ export const WorkerCard = memo(function WorkerCard({
             <Text numberOfLines={1} style={styles.metricLabel}>{t('ratingLabel')}</Text>
             <View style={styles.ratingValueRow}>
               <Star size={14} color={Colors.amber} fill={Colors.amber} />
-              <Text style={styles.metricValue}>{Number(worker.rating).toFixed(1)}</Text>
+              <Text style={styles.metricValue}>
+                {formatWorkerRating(worker.rating, worker.completed_jobs)}
+              </Text>
             </View>
           </View>
 

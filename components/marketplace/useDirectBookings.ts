@@ -23,7 +23,17 @@ export function useFocusedBookingQuery<T>(read: () => Promise<T>, interval = 150
       const data = await read();
       if (request === revision.current && visible.current) {
         missingBackend.current = false;
-        setResult({ read, data });
+        setResult((prev) => {
+          if (
+            prev &&
+            prev.read === read &&
+            !prev.error &&
+            JSON.stringify(prev.data) === JSON.stringify(data)
+          ) {
+            return prev;
+          }
+          return { read, data };
+        });
       }
     } catch (error) {
       if (request === revision.current && visible.current) {

@@ -179,7 +179,7 @@ function ScopedDetails({
   const [localReview, setLocalReview] = useState<{ rating: number; comment: string | null } | null>(
     null
   );
-  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [historyExpanded, setHistoryExpanded] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -285,13 +285,23 @@ function ScopedDetails({
 
   const showTracker = Boolean(job && !cancelledOrRejected && job.status !== 'disputed');
 
+  const needsCustomerRating = Boolean(
+    !worker &&
+      job &&
+      (job.status === 'completed' || job.status === 'awaiting_balance') &&
+      !(data?.review || localReview)
+  );
+
   const hasStickyFooter = Boolean(
     job &&
       ((worker && awaitingWorker) ||
         canSendQuote ||
         (worker && job.status === 'confirmed') ||
         (worker && job.status === 'in_progress') ||
-        job.status === 'awaiting_customer_confirmation')
+        job.status === 'awaiting_customer_confirmation' ||
+        (!worker && (discussing || awaitingDeposit)) ||
+        (!worker && cancelledOrRejected) ||
+        needsCustomerRating)
   );
 
   return (
@@ -511,13 +521,6 @@ function ScopedDetails({
                   <View style={styles.declinedQuoteBox}>
                     <Text style={styles.declinedQuoteText}>{job.rejection_reason}</Text>
                   </View>
-                  {!worker ? (
-                    <Button
-                      label={t('browseOtherProsBtn')}
-                      variant="outline"
-                      onPress={() => router.replace('/(tabs)/explore')}
-                    />
-                  ) : null}
                 </View>
               ) : null}
 
@@ -534,33 +537,32 @@ function ScopedDetails({
               ) : null}
 
               {/* CUSTOMER WORKER REVIEW CARD */}
-              {!worker && (job.status === 'completed' || job.status === 'awaiting_balance') ? (
+              {!worker && (data.review || localReview) ? (
                 <View style={styles.sectionCard}>
                   <View style={styles.sectionHeaderInline}>
                     <Text style={styles.sectionEyebrow}>{t('rateWorkerTitle')}</Text>
-                    {data.review || localReview ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
                       <View style={styles.ratedChip}>
                         <Star size={12} color={Colors.amber} fill={Colors.amber} />
                         <Text style={styles.ratedChipText}>
                           {(data.review ?? localReview)!.rating}.0
                         </Text>
                       </View>
-                    ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          hapticLight();
+                          setReviewOpen(true);
+                        }}
+                        hitSlop={8}
+                        style={styles.ratedChip}>
+                        <Text style={styles.ratedChipText}>{t('editGigBtn')}</Text>
+                      </Pressable>
+                    </View>
                   </View>
-                  {data.review || localReview ? (
-                    <Text style={styles.body}>
-                      {(data.review ?? localReview)!.comment || t('reviewSubmittedToast')}
-                    </Text>
-                  ) : (
-                    <Button
-                      label={t('tapToRateWorker')}
-                      leftIcon={<Star size={16} color={Colors.textInverse} />}
-                      onPress={() => {
-                        hapticLight();
-                        setReviewOpen(true);
-                      }}
-                    />
-                  )}
+                  <Text style={styles.body}>
+                    {(data.review ?? localReview)!.comment || t('reviewSubmittedToast')}
+                  </Text>
                 </View>
               ) : null}
 
@@ -811,15 +813,6 @@ function ScopedDetails({
                 ) : null}
               </View>
 
-              {/* CUSTOMER CANCEL BUTTON */}
-              {!worker && (discussing || awaitingDeposit) ? (
-                <Button
-                  label={t('cancelBookingBtn')}
-                  variant="outline"
-                  disabled={Boolean(pending)}
-                  onPress={() => setConfirm('cancel_request')}
-                />
-              ) : null}
             </>
           ) : null}
         </ScrollView>
@@ -915,6 +908,48 @@ function ScopedDetails({
                 }}
               />
             ) : null}
+
+            {!worker && (discussing || awaitingDeposit) ? (
+              <View style={styles.stickyRow}>
+                <View style={styles.stickyHalf}>
+                  <Button
+                    label={t('cancelBookingBtn')}
+                    variant="outline"
+                    disabled={Boolean(pending)}
+                    onPress={() => setConfirm('cancel_request')}
+                  />
+                </View>
+                <View style={styles.stickyHalf}>
+                  <Button
+                    label={t('openChat')}
+                    leftIcon={<MessageSquare size={16} color={Colors.textInverse} />}
+                    onPress={() => {
+                      hapticLight();
+                      router.push({ pathname: '/chat/[id]', params: { id, direct: '1' } });
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {!worker && cancelledOrRejected ? (
+              <Button
+                label={t('browseOtherProsBtn')}
+                variant="outline"
+                onPress={() => router.replace('/(tabs)/explore')}
+              />
+            ) : null}
+
+            {needsCustomerRating ? (
+              <Button
+                label={t('tapToRateWorker')}
+                leftIcon={<Star size={16} color={Colors.textInverse} />}
+                onPress={() => {
+                  hapticLight();
+                  setReviewOpen(true);
+                }}
+              />
+            ) : null}
           </View>
         ) : null}
       </KeyboardAvoidingView>
@@ -970,6 +1005,8 @@ function ScopedDetails({
           workerAvatar={data?.worker_profile?.avatar_url}
           workerRole={data?.worker_profile?.category_name}
           verified={Boolean(data?.worker_profile?.is_verified)}
+          initialRating={(data?.review ?? localReview)?.rating}
+          initialComment={(data?.review ?? localReview)?.comment}
           onClose={() => setReviewOpen(false)}
           onSubmitted={(review) => {
             setLocalReview(review);

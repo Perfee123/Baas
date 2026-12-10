@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { markUnreadNotificationsByFilter } from '@/components/home/NotificationsSheet';
 import { DirectBookingList } from '@/components/marketplace/DirectBookingList';
 import {
   ActivityIndicator,
@@ -45,6 +46,7 @@ import {
   type CustomerJobItem,
   useAppState,
 } from '@/context/AppStateContext';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import { generateAndSharePdf } from '@/utils/pdfGenerator';
@@ -193,6 +195,7 @@ export default function ChatsScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const { language, t } = useLanguage();
+  const { client } = useAuth();
   const { threads, jobs } = useAppState();
 
   const [segment, setSegment] = useState<'all' | 'active' | 'completed'>('all');
@@ -204,11 +207,14 @@ export default function ChatsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      void markUnreadNotificationsByFilter(client, {
+        kinds: ['message_received'],
+      });
       return () => {
         setQuery('');
         setSelectedLiveThread(null);
       };
-    }, [])
+    }, [client])
   );
 
   const visibleThreads = useMemo(() => {

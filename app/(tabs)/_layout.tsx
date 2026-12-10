@@ -3,7 +3,8 @@ import { Redirect, Tabs, useRouter } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Briefcase, CheckCircle2, Compass, Home, Mail, User, X } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useUnreadBookingNotificationCounts } from '@/components/home/NotificationsSheet';
 import { useFocusedBookingQuery } from '@/components/marketplace/useDirectBookings';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
@@ -25,15 +26,28 @@ const TAB_ICONS: Record<string, typeof Home> = {
   profile: User,
 };
 
-function CustomerTabBar(props: BottomTabBarProps) {
-  const { unreadChatCount } = useAppState();
-  return <FloatingTabBar {...props} icons={TAB_ICONS} badges={{ chats: unreadChatCount }} />;
+function CustomerTabBar({
+  bookingsBadge,
+  chatsBadge,
+  ...props
+}: BottomTabBarProps & { bookingsBadge: number; chatsBadge: number }) {
+  return (
+    <FloatingTabBar
+      {...props}
+      icons={TAB_ICONS}
+      badges={{
+        bookings: bookingsBadge,
+        chats: chatsBadge,
+      }}
+    />
+  );
 }
 
 export default function TabLayout() {
   const router = useRouter();
   const { t } = useLanguage();
   const { client, isLoading, isProfileLoading, isSignedIn, profile } = useAuth();
+  const { jobs, gigOffers, unreadChatCount } = useAppState();
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState(false);
@@ -55,6 +69,20 @@ export default function TabLayout() {
   }, [client, isCustomerReady, profile?.id]);
 
   const activeBookings = useFocusedBookingQuery(readActiveBookings, 15000);
+  const { bookingCount: unreadBookingNotifications, messageCount: unreadMessageNotifications } =
+    useUnreadBookingNotificationCounts(isCustomerReady);
+
+  const pendingGigOffersCount = useMemo(() => {
+    const openGigIds = new Set(
+      jobs
+        .filter((j) => j.bookingType === 'public_post' && j.status === 'open')
+        .map((j) => j.id)
+    );
+    return gigOffers.filter((o) => o.status === 'pending' && openGigIds.has(o.gigId)).length;
+  }, [gigOffers, jobs]);
+
+  const bookingsBadge = unreadBookingNotifications + pendingGigOffersCount;
+  const chatsBadge = unreadChatCount + unreadMessageNotifications;
 
   const pendingConfirmBooking = useMemo(
     () =>
@@ -62,6 +90,17 @@ export default function TabLayout() {
         (b) => b.status === 'awaiting_customer_confirmation' && !dismissedIds.includes(b.id)
       ) ?? null,
     [activeBookings.data, dismissedIds]
+  );
+
+  const renderTabBar = useCallback(
+    (props: BottomTabBarProps) => (
+      <CustomerTabBar
+        {...props}
+        bookingsBadge={bookingsBadge}
+        chatsBadge={chatsBadge}
+      />
+    ),
+    [bookingsBadge, chatsBadge]
   );
 
   if (!isLoading && !isProfileLoading) {
@@ -111,13 +150,20 @@ export default function TabLayout() {
   return (
     <>
       <Tabs
-        tabBar={(props) => <CustomerTabBar {...props} />}
+        tabBar={renderTabBar}
         detachInactiveScreens={false}
         screenOptions={{
           headerShown: false,
           lazy: false,
           freezeOnBlur: false,
-          animation: 'none',
+          animation: 'fade',
+          transitionSpec: {
+            animation: 'timing',
+            config: {
+              duration: 180,
+              easing: Easing.out(Easing.cubic),
+            },
+          },
           sceneStyle: { backgroundColor: Colors.background },
         }}>
         <Tabs.Screen name="index" options={{ title: t('tabHome') }} />

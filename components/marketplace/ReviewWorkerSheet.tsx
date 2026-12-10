@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BadgeCheck, Star, User as UserIcon, X } from 'lucide-react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -17,6 +17,8 @@ interface ReviewWorkerSheetProps {
   workerAvatar?: string | null;
   workerRole?: string | null;
   verified?: boolean;
+  initialRating?: number;
+  initialComment?: string | null;
   onClose: () => void;
   onSubmitted: (review: { rating: number; comment: string | null }) => void;
 }
@@ -28,15 +30,24 @@ export function ReviewWorkerSheet({
   workerAvatar,
   workerRole,
   verified = false,
+  initialRating,
+  initialComment,
   onClose,
   onSubmitted,
 }: ReviewWorkerSheetProps) {
   const { client } = useAuth();
   const { t } = useLanguage();
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
+  const [rating, setRating] = useState(initialRating ?? 5);
+  const [comment, setComment] = useState(initialComment ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setRating(initialRating ?? 5);
+    setComment(initialComment ?? '');
+    setError(null);
+  }, [initialComment, initialRating, visible]);
 
   async function handleSubmit() {
     if (submitting) return;

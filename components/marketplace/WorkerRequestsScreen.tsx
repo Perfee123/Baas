@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { markUnreadNotificationsByFilter } from '@/components/home/NotificationsSheet';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -15,6 +16,7 @@ import {
   MessageCircle,
   MessageSquare,
   Phone,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -31,7 +33,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { WorkerApplication } from '@/components/auth/WorkerRegistrationForm';
 import { bookingCardStyles } from '@/components/marketplace/bookingCardStyles';
@@ -55,7 +57,6 @@ import {
 } from '@/lib/directBookings';
 import {
   buildWorkerOpenGigs,
-  DUMMY_OPEN_GIGS,
   type GigSortOption,
   type GigUrgency,
   type OpenCustomerGig,
@@ -249,8 +250,8 @@ export function WorkerRequestsScreen({
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   const { t, language } = useLanguage();
-  const { client } = useAuth();
-  const { categories, jobs, gigOffers } = useAppState();
+  const { client, profile } = useAuth();
+  const { categories, jobs, publicGigs, gigOffers, refreshMarketplace } = useAppState();
   const insets = useSafeAreaInsets();
 
   const [search, setSearch] = useState('');
@@ -277,6 +278,18 @@ export function WorkerRequestsScreen({
   // Enlarged Gig modal + Worker Chats live sheet
   const [selectedGig, setSelectedGig] = useState<OpenCustomerGig | null>(null);
   const [selectedLiveBooking, setSelectedLiveBooking] = useState<DirectBookingListItem | null>(null);
+  const [refreshingGigs, setRefreshingGigs] = useState(false);
+
+  const handleRefreshGigs = useCallback(async () => {
+    if (refreshingGigs) return;
+    hapticLight();
+    setRefreshingGigs(true);
+    try {
+      await refreshMarketplace();
+    } finally {
+      setRefreshingGigs(false);
+    }
+  }, [refreshMarketplace, refreshingGigs]);
 
   const application = useContext(WorkerApplicationContext);
   const worker = application?.data;
@@ -294,6 +307,25 @@ export function WorkerRequestsScreen({
   const liveQuery = useFocusedBookingQuery(readLiveWorkerBookings, 30000);
   const liveBookings = useMemo(() => liveQuery.data ?? [], [liveQuery.data]);
 
+  useFocusEffect(
+    useCallback(() => {
+      void refreshMarketplace();
+      if (!approved) return;
+      void markUnreadNotificationsByFilter(
+        client,
+        chat
+          ? { kinds: ['message_received'] }
+          : {
+              excludeKinds: [
+                'message_received',
+                'verification_approved',
+                'verification_rejected',
+              ],
+            }
+      );
+    }, [approved, chat, client, refreshMarketplace])
+  );
+
   const workerCategorySlugs = useMemo(() => {
     const ids = new Set(worker?.category_ids ?? []);
     return categories.filter((c) => ids.has(c.id)).map((c) => c.slug);
@@ -304,7 +336,10 @@ export function WorkerRequestsScreen({
     return categories.find((c) => c.id === firstId)?.name ?? 'Specialist';
   }, [categories, worker?.category_ids]);
 
-  const openGigs = useMemo(() => buildWorkerOpenGigs(jobs), [jobs]);
+  const openGigs = useMemo(
+    () => buildWorkerOpenGigs(publicGigs, worker?.location_area ?? profile?.homeAddress),
+    [profile?.homeAddress, publicGigs, worker?.location_area]
+  );
   const filteredGigs = useMemo(
     () =>
       sortAndFilterWorkerGigs(openGigs, {
@@ -354,7 +389,6 @@ export function WorkerRequestsScreen({
   const acceptedOngoingGigs = useMemo(() => {
     const wId = worker?.id ?? 'worker-local';
     const gigById = new Map<string, OpenCustomerGig>();
-    for (const g of DUMMY_OPEN_GIGS) gigById.set(g.id, g);
     for (const g of openGigs) gigById.set(g.id, g);
 
     const items: {
@@ -862,17 +896,59 @@ export function WorkerRequestsScreen({
                 </ScrollView>
 
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeaderTitle}>{t('workerOpenGigsTab')}</Text>
-                  <View style={styles.sectionCountPill}>
-                    <Text style={styles.sectionCountText}>{filteredGigs.length}</Text>
+                  <View style={styles.sectionHeaderLeft}>
+                    <Text style={styles.sectionHeaderTitle}>{t('workerOpenGigsTab')}</Text>
+                    <View style={styles.radiusBadgePill}>
+                      <MapPin size={11} color={Colors.primary} />
+                      <Text style={styles.radiusBadgeText}>15 km</Text>
+                    </View>
+                  </View>
+                  <View style={styles.sectionHeaderRight}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Refresh gigs"
+                      disabled={refreshingGigs}
+                      onPress={() => void handleRefreshGigs()}
+                      style={({ pressed }) => [
+                        styles.refreshGigsBtn,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                      hitSlop={6}>
+                      {refreshingGigs ? (
+                        <ActivityIndicator size="small" color={Colors.primary} />
+                      ) : (
+                        <RefreshCw size={15} color={Colors.primary} strokeWidth={2.2} />
+                      )}
+                    </Pressable>
+                    <View style={styles.sectionCountPill}>
+                      <Text style={styles.sectionCountText}>{filteredGigs.length}</Text>
+                    </View>
                   </View>
                 </View>
 
                 {filteredGigs.length === 0 ? (
                   <View style={styles.emptyGigsBox}>
-                    <Sparkles size={26} color={Colors.primaryBright} />
+                    <View style={styles.emptyGigsIconCircle}>
+                      <Sparkles size={22} color={Colors.primaryBright} />
+                    </View>
                     <Text style={styles.emptyGigsTitle}>{t('gigNoMatchEmpty')}</Text>
-                    <Button label={t('gigResetFiltersBtn')} variant="outline" onPress={resetFiltersSheet} />
+                    <View style={styles.emptyGigsActions}>
+                      <Button
+                        label={t('retry')}
+                        variant="outline"
+                        fullWidth={false}
+                        loading={refreshingGigs}
+                        onPress={() => void handleRefreshGigs()}
+                        leftIcon={<RefreshCw size={15} color={Colors.primary} />}
+                      />
+                      {activeFilterCount > 0 || gigSearch.trim().length > 0 ? (
+                        <Button
+                          label={t('gigResetFiltersBtn')}
+                          fullWidth={false}
+                          onPress={resetFiltersSheet}
+                        />
+                      ) : null}
+                    </View>
                   </View>
                 ) : (
                   <View style={styles.gigsCardsStack}>
@@ -898,6 +974,8 @@ export function WorkerRequestsScreen({
                           }}
                           style={({ pressed }) => [
                             styles.gigCardFlat,
+                            isEmergency && styles.gigCardEmergency,
+                            isUrgent && styles.gigCardUrgent,
                             pressed && { opacity: 0.94 },
                           ]}>
                           <View style={styles.gigCardTop}>
@@ -1748,10 +1826,65 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     marginTop: Spacing.xs,
   },
+  sectionHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+  },
+  sectionHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+  },
+  refreshGigsBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyGigsIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyGigsActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
   sectionHeaderTitle: {
     fontFamily: Typography.fonts.headingBold,
     fontSize: Typography.sizes.h3,
     color: Colors.textPrimary,
+  },
+  radiusBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  radiusBadgeText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: 11,
+    color: Colors.primary,
   },
   sectionCountPill: {
     minWidth: 26,
@@ -1837,12 +1970,27 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   gigCardFlat: {
-    borderRadius: Radii.card,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
     padding: Spacing.lg,
     gap: Spacing.md,
+    shadowColor: '#0B1324',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  gigCardEmergency: {
+    borderColor: Colors.borderError,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Colors.danger,
+  },
+  gigCardUrgent: {
+    borderColor: Colors.warningBorder,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Colors.amber,
   },
   gigCardTop: {
     flexDirection: 'row',

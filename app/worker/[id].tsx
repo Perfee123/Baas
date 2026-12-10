@@ -37,7 +37,7 @@ import { getCategoryLabel } from '@/constants/translations';
 import { COLOMBO_REGION, Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
-import { formatLkr } from '@/utils/validation';
+import { formatLkr, formatWorkerRating } from '@/utils/validation';
 
 interface DisplayReview {
   id: string;
@@ -298,26 +298,19 @@ export default function WorkerDetailScreen() {
               </View>
               <View style={styles.ratingBadge}>
                 <Star size={12} color={Colors.amber} fill={Colors.amber} />
-                <Text style={styles.ratingText}>{Number(worker.rating).toFixed(1)}</Text>
+                <Text style={styles.ratingText}>
+                  {formatWorkerRating(worker.rating, worker.completed_jobs)}
+                </Text>
               </View>
             </View>
           </View>
 
-          {/* 4-Column Stats Bar */}
+          {/* 3-Column Stats Bar */}
           <Animated.View entering={FadeInDown.delay(40).duration(200)} style={styles.statsBar}>
             <View style={styles.statCell}>
               <Text style={styles.statValue}>{worker.completed_jobs}</Text>
               <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.statLabel}>
                 {t('jobsLabel')}
-              </Text>
-            </View>
-            <View style={styles.statSep} />
-            <View style={styles.statCell}>
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.statValue}>
-                {t('min15')}
-              </Text>
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.statLabel}>
-                {t('responseLabel')}
               </Text>
             </View>
             <View style={styles.statSep} />

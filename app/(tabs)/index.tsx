@@ -47,7 +47,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { listDirectBookings } from '@/lib/directBookings';
 import { hapticLight, hapticSelect } from '@/utils/haptics';
-import { formatLkr } from '@/utils/validation';
+import { effectiveWorkerRating, formatLkr, formatWorkerRating } from '@/utils/validation';
 
 const PROMO_ITEMS = [
   {
@@ -201,8 +201,21 @@ export default function HomeScreen() {
     return map;
   }, [workers]);
 
-  // Strictly 3 top-rated pros on Home
-  const topRatedWorkers = useMemo(() => workers.slice(0, 3), [workers]);
+  // Strictly 3 top-rated pros near the user's active location
+  const topRatedWorkers = useMemo(() => {
+    return [...workers]
+      .sort((a, b) => {
+        const aNearby = Number(a.distance_km) <= 25 ? 1 : 0;
+        const bNearby = Number(b.distance_km) <= 25 ? 1 : 0;
+        if (bNearby !== aNearby) return bNearby - aNearby;
+        const ratingDiff =
+          effectiveWorkerRating(b.rating, b.completed_jobs) -
+          effectiveWorkerRating(a.rating, a.completed_jobs);
+        if (ratingDiff !== 0) return ratingDiff;
+        return Number(a.distance_km) - Number(b.distance_km);
+      })
+      .slice(0, 3);
+  }, [workers]);
 
   const userInitial = (profile?.fullName?.trim()?.[0] ?? 'B').toUpperCase();
 
@@ -539,7 +552,7 @@ export default function HomeScreen() {
                         <View style={styles.recentRating}>
                           <Star size={11} color={Colors.amber} fill={Colors.amber} />
                           <Text style={styles.recentRatingText}>
-                            {Number(worker.rating).toFixed(1)}
+                            {formatWorkerRating(worker.rating, worker.completed_jobs)}
                           </Text>
                         </View>
                       </View>

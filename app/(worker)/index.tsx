@@ -43,13 +43,13 @@ import { buildWorkerOpenGigs, type OpenCustomerGig, sortAndFilterWorkerGigs } fr
 import { readWorkerDashboard, updateWorkerAvailability } from '@/lib/workerDashboard';
 import { contactPreferenceLabelKey } from '@/utils/contactLinks';
 import { hapticLight, hapticSelect, hapticWarning } from '@/utils/haptics';
-import { formatLkr, formatLkrMinorUnits } from '@/utils/validation';
+import { effectiveWorkerRating, formatLkr, formatLkrMinorUnits } from '@/utils/validation';
 
 export default function WorkerHome() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { client, profile } = useAuth();
-  const { categories, jobs, gigOffers } = useAppState();
+  const { categories, publicGigs, gigOffers } = useAppState();
   const { t, language } = useLanguage();
   const application = useContext(WorkerApplicationContext);
   const worker = application?.data;
@@ -114,12 +114,12 @@ export default function WorkerHome() {
   }, [categories, worker?.category_ids]);
 
   const openGigsPreview = useMemo(() => {
-    const all = buildWorkerOpenGigs(jobs);
+    const all = buildWorkerOpenGigs(publicGigs, worker?.location_area ?? profile?.homeAddress);
     return sortAndFilterWorkerGigs(all, {
       myTradeSlugs: workerCategorySlugs,
       sortBy: 'priority',
     }).slice(0, 3);
-  }, [jobs, workerCategorySlugs]);
+  }, [profile?.homeAddress, publicGigs, worker?.location_area, workerCategorySlugs]);
 
   const workerOfferByGigId = useMemo(() => {
     const map = new Map<string, number>();
@@ -790,9 +790,14 @@ export default function WorkerHome() {
                 <View style={styles.showcaseRatingBadge}>
                   <Star size={16} color={Colors.amber} fill={Colors.amber} />
                   <Text style={styles.showcaseRatingNum}>
-                    {data?.rating != null
-                      ? data.rating.toLocaleString(`${language}-LK`, { maximumFractionDigits: 1 })
-                      : '5.0'}
+                    {effectiveWorkerRating(
+                      data?.rating,
+                      data?.completed,
+                      data?.reviewCount
+                    ).toLocaleString(`${language}-LK`, {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    })}
                   </Text>
                 </View>
                 <View style={styles.showcaseCopy}>
@@ -860,7 +865,7 @@ export default function WorkerHome() {
         workerName={displayName}
         workerAvatar={profile?.avatarUrl ?? null}
         workerCategory={workerPrimaryCategoryName}
-        workerRating={data?.rating ?? 4.9}
+        workerRating={effectiveWorkerRating(data?.rating, data?.completed, data?.reviewCount)}
       />
     </>
   );

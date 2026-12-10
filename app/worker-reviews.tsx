@@ -23,6 +23,7 @@ import { getCategoryLabel } from '@/constants/translations';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
 import { supabase } from '@/lib/supabase';
+import { effectiveWorkerRating } from '@/utils/validation';
 
 interface DisplayReview {
   id: string;
@@ -175,7 +176,9 @@ export default function WorkerReviewsScreen() {
 
         <View style={styles.scoreBadge}>
           <Star size={13} color={Colors.amber} fill={Colors.amber} />
-          <Text style={styles.scoreBadgeText}>{Number(worker.rating).toFixed(1)}</Text>
+          <Text style={styles.scoreBadgeText}>
+            {effectiveWorkerRating(worker.rating, worker.completed_jobs, reviews.length).toFixed(1)}
+          </Text>
         </View>
       </View>
 
@@ -188,14 +191,23 @@ export default function WorkerReviewsScreen() {
         {/* Rating Breakdown Hero Card */}
         <Animated.View entering={FadeInDown.duration(200)} style={styles.summaryCard}>
           <View style={styles.summaryLeft}>
-            <Text style={styles.bigScore}>{Number(worker.rating).toFixed(1)}</Text>
+            <Text style={styles.bigScore}>
+              {effectiveWorkerRating(worker.rating, worker.completed_jobs, reviews.length).toFixed(1)}
+            </Text>
             <View style={styles.starsRow}>
               {Array.from({ length: 5 }).map((_, idx) => (
                 <Star
                   key={idx}
                   size={14}
                   color={Colors.amber}
-                  fill={idx < Math.round(Number(worker.rating)) ? Colors.amber : 'none'}
+                  fill={
+                    idx <
+                    Math.round(
+                      effectiveWorkerRating(worker.rating, worker.completed_jobs, reviews.length)
+                    )
+                      ? Colors.amber
+                      : 'none'
+                  }
                 />
               ))}
             </View>

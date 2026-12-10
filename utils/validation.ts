@@ -159,6 +159,36 @@ export function formatLkr(amount: number): string {
   return `LKR ${Math.round(amount).toLocaleString('en-LK')}`;
 }
 
+/**
+ * Returns the effective numeric rating (0 when the worker has no reviews/jobs yet,
+ * avoiding the database schema's default 5.00 placeholder).
+ */
+export function effectiveWorkerRating(
+  rating: number | null | undefined,
+  completedJobs?: number | null,
+  reviewCount?: number | null
+): number {
+  if (reviewCount != null) {
+    return reviewCount > 0 && rating != null ? Number(rating) : 0;
+  }
+  const numeric = Number(rating ?? 0);
+  if (completedJobs === 0 && numeric === 5) {
+    return 0;
+  }
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+/**
+ * Formats a worker's rating to one decimal place (e.g., "0.0" or "4.8").
+ */
+export function formatWorkerRating(
+  rating: number | null | undefined,
+  completedJobs?: number | null,
+  reviewCount?: number | null
+): string {
+  return effectiveWorkerRating(rating, completedJobs, reviewCount).toFixed(1);
+}
+
 export function formatLkrMinorUnits(amount: number, locale = 'en-LK'): string {
   return `LKR ${(amount / 100).toLocaleString(locale, {
     minimumFractionDigits: amount % 100 === 0 ? 0 : 2,

@@ -69,7 +69,7 @@ function ScopedList({ list, workerId, chat, bookingCards, showEmpty, emptyState,
   };
 
   return (
-    <View style={[styles.list, chat && styles.chatListContainer]}>
+    <View style={styles.list}>
       {!chat && !bookingCards && !showEmpty ? <Text style={styles.heading}>{t('directRequests')}</Text> : null}
       {loading ? <ActivityIndicator color={Colors.primaryBright} accessibilityLabel={t('loadingText')} /> : null}
       {failed ? (
@@ -102,7 +102,9 @@ function ScopedList({ list, workerId, chat, bookingCards, showEmpty, emptyState,
           </Card>
         )
       ) : null}
-      {matches.map((booking) => {
+      {matches.length > 0 ? (
+        <View style={chat ? styles.chatRowsContainer : styles.list}>
+          {matches.map((booking) => {
         const isWorker = profile?.role === 'worker';
         const worker = workers.find((worker) => worker.id === booking.worker_id);
         const avatar = isWorker
@@ -208,8 +210,10 @@ function ScopedList({ list, workerId, chat, bookingCards, showEmpty, emptyState,
               </View>
             </View>
           </Pressable>
-        );
-      })}
+          );
+          })}
+        </View>
+      ) : null}
       {data?.hasMore ? <Button label={t('directLoadMore')} variant="outline" onPress={() => setLimit(limit + 20)} /> : null}
     </View>
   );
@@ -227,7 +231,7 @@ function Avatar({ name, uri, active = false }: { name: string; uri?: string | nu
 
 const styles = StyleSheet.create({
   list: { gap: Spacing.md },
-  chatListContainer: {
+  chatRowsContainer: {
     gap: 0,
     marginHorizontal: -Spacing.xl,
   },

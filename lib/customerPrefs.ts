@@ -32,25 +32,11 @@ export const DEFAULT_CARDS: SavedCard[] = [
 
 export const DEFAULT_ADDRESSES: SavedAddress[] = [
   {
-    id: 'addr-1',
+    id: 'addr-home',
     label: 'Home',
-    line: '123 Sample Street, Colombo 05',
-    latitude: 6.9125,
-    longitude: 79.8636,
-  },
-  {
-    id: 'addr-2',
-    label: 'Work',
-    line: 'Level 12, World Trade Center, Colombo 01',
-    latitude: 6.9325,
-    longitude: 79.8438,
-  },
-  {
-    id: 'addr-3',
-    label: 'Home 2',
-    line: '18 Pedris Road, Colombo 03',
-    latitude: 6.9056,
-    longitude: 79.8522,
+    line: 'Colombo, Sri Lanka',
+    latitude: 6.9271,
+    longitude: 79.8612,
   },
 ];
 
@@ -101,16 +87,15 @@ export async function saveSavedCards(profileId: string, cards: SavedCard[]): Pro
 }
 
 export async function getSavedAddresses(profileId: string): Promise<SavedAddress[]> {
-  return readJson(accountStorageKey(profileId, ADDRESSES_KEY), DEFAULT_ADDRESSES);
+  return readJson(accountStorageKey(profileId, ADDRESSES_KEY), []);
 }
 
 export async function saveSavedAddresses(profileId: string, addresses: SavedAddress[]): Promise<void> {
   await AsyncStorage.setItem(accountStorageKey(profileId, ADDRESSES_KEY), JSON.stringify(addresses));
 }
 
-export async function getActiveAddressId(profileId: string): Promise<string> {
-  const val = await AsyncStorage.getItem(accountStorageKey(profileId, ACTIVE_ADDRESS_ID_KEY));
-  return val || DEFAULT_ADDRESSES[0].id;
+export async function getActiveAddressId(profileId: string): Promise<string | null> {
+  return AsyncStorage.getItem(accountStorageKey(profileId, ACTIVE_ADDRESS_ID_KEY));
 }
 
 export async function saveActiveAddressId(profileId: string, id: string): Promise<void> {

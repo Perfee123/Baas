@@ -17,18 +17,18 @@ import {
 import { Image } from 'expo-image';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   Linking,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { StatusBanner } from '@/components/ui/StatusBanner';
 import { Colors, Radii, Spacing, Typography } from '@/constants/theme';
@@ -71,6 +71,7 @@ export function GigDetailModal({
   workerRating = 4.9,
 }: GigDetailModalProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { t, language } = useLanguage();
   const { gigOffers, submitGigOffer, withdrawGigOffer } = useAppState();
 
@@ -112,7 +113,7 @@ export function GigDetailModal({
     }
   }, [existingOffer, gig, t, visible, workerId]);
 
-  if (!gig || !visible) return null;
+  if (!gig) return null;
 
   const isEmergency = gig.urgency === 'emergency';
   const isUrgent = gig.urgency === 'urgent';
@@ -180,56 +181,48 @@ export function GigDetailModal({
     setOfferBanner({ message: t('gigWithdrawOfferBtn'), tone: 'info' });
   }
 
+  const isComposingOffer = Boolean(workerView && (!existingOffer || editingOffer));
+  const scrollMaxHeight = Math.round(windowHeight * (isComposingOffer ? 0.62 : 0.74));
+
   return (
     <>
-      <Modal
+      <BottomSheetModal
         visible={visible}
-        transparent
-        statusBarTranslucent
-        navigationBarTranslucent
-        presentationStyle="overFullScreen"
-        animationType="none"
-        onRequestClose={onClose}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalRoot}>
+        onClose={onClose}
+        maxHeight="92%"
+        bottomInsetPadding={0}
+        avoidKeyboard
+        sheetStyle={styles.sheet}>
+        <View style={styles.dragHandleWrap}>
+          <View style={styles.dragHandle} />
+        </View>
+        <View style={styles.header}>
+          <Text numberOfLines={1} style={styles.headerTitle}>
+            {t('gigDetailTitle')}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('cancel')}
-            onPress={onClose}
-            style={styles.backdrop}
-          />
-          <View
-            style={[
-              styles.sheet,
-              {
-                maxHeight: '92%',
-                paddingBottom: Math.max(Spacing.xl, insets.bottom + Spacing.md),
-              },
-            ]}>
-            <View style={styles.header}>
-              <Text numberOfLines={1} style={styles.headerTitle}>
-                {t('gigDetailTitle')}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('cancel')}
-                hitSlop={8}
-                onPress={() => {
-                  hapticLight();
-                  onClose();
-                }}
-                style={styles.closeBtn}>
-                <X size={18} color={Colors.textPrimary} />
-              </Pressable>
-            </View>
+            hitSlop={8}
+            onPress={() => {
+              hapticLight();
+              onClose();
+            }}
+            style={styles.closeBtn}>
+            <X size={18} color={Colors.textPrimary} />
+          </Pressable>
+        </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              bounces={false}
-              overScrollMode="never"
-              contentContainerStyle={styles.body}>
+        <ScrollView
+          style={{ maxHeight: scrollMaxHeight }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+          overScrollMode="never"
+          contentContainerStyle={[
+            styles.body,
+            !isComposingOffer && { paddingBottom: Math.max(Spacing.xl, insets.bottom + Spacing.md) },
+          ]}>
               {/* Priority Banner */}
               {isPriority ? (
                 <View
@@ -373,60 +366,76 @@ export function GigDetailModal({
                 </View>
               </View>
 
-              {/* Customer Info & Preferred Contact */}
-              <View style={styles.customerCard}>
-                <View style={styles.customerTop}>
-                  <View style={styles.customerAvatar}>
-                    <Text style={styles.customerInitials}>
-                      {gig.customerName.trim().slice(0, 2).toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={styles.customerCopy}>
-                    <View style={styles.customerNameRow}>
-                      <Text numberOfLines={1} style={styles.customerName}>
-                        {gig.customerName}
+              {/* Customer Info & Preferred Contact (Worker View) or Offers Summary (Customer View) */}
+              {workerView ? (
+                <View style={styles.customerCard}>
+                  <View style={styles.customerTop}>
+                    <View style={styles.customerAvatar}>
+                      <Text style={styles.customerInitials}>
+                        {gig.customerName.trim().slice(0, 2).toUpperCase()}
                       </Text>
-                      {gig.customerVerified ? (
-                        <BadgeCheck size={15} color={Colors.primaryBright} />
-                      ) : null}
                     </View>
-                    <Text numberOfLines={1} style={styles.customerSub}>
-                      {gig.customerCompletedJobs} {t('customerCompletedBookings').toLowerCase()} ·{' '}
-                      {t(contactPreferenceLabelKey(gig.contactPreference))}
+                    <View style={styles.customerCopy}>
+                      <View style={styles.customerNameRow}>
+                        <Text numberOfLines={1} style={styles.customerName}>
+                          {gig.customerName}
+                        </Text>
+                        {gig.customerVerified ? (
+                          <BadgeCheck size={15} color={Colors.primaryBright} />
+                        ) : null}
+                      </View>
+                      <Text numberOfLines={1} style={styles.customerSub}>
+                        {gig.customerCompletedJobs} {t('customerCompletedBookings').toLowerCase()} ·{' '}
+                        {t(contactPreferenceLabelKey(gig.contactPreference))}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {gig.customerPhone ? (
+                    <View style={styles.contactBtnsRow}>
+                      <Pressable
+                        onPress={() => {
+                          hapticSuccess();
+                          void openPhoneDialer(gig.customerPhone);
+                        }}
+                        style={[styles.contactBtn, styles.callBtn]}>
+                        <Phone size={15} color={Colors.primary} />
+                        <Text numberOfLines={1} style={styles.callBtnText}>
+                          {t('callCustomerBtn')} · {formatSriLankaDisplayPhone(gig.customerPhone)}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          hapticSuccess();
+                          void openWhatsAppChat(
+                            gig.customerPhone,
+                            `Hi ${gig.customerName}, I saw your gig "${gig.title}" on Baas (${formatLkr(gig.budgetMinLkr)}-${formatLkr(gig.budgetMaxLkr)}) and can help!`
+                          );
+                        }}
+                        style={[styles.contactBtn, styles.waBtn]}>
+                        <MessageCircle size={15} color={Colors.textInverse} />
+                        <Text numberOfLines={1} style={styles.waBtnText}>
+                          {t('whatsappCustomerBtn')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              ) : (
+                <View style={styles.offersSummaryCard}>
+                  <View style={styles.offersSummaryIcon}>
+                    <Users size={18} color={Colors.primaryBright} />
+                  </View>
+                  <View style={styles.offersSummaryCopy}>
+                    <Text style={styles.offersSummaryTitle}>{t('proOffersTitle')}</Text>
+                    <Text style={styles.offersSummarySub}>
+                      {gig.responsesCount > 0
+                        ? `${gig.responsesCount} ${gig.responsesCount === 1 ? 'pro offer received' : 'pro offers received'}`
+                        : t('noRemainingOffers')}
                     </Text>
                   </View>
                 </View>
-
-                {workerView ? (
-                  <View style={styles.contactBtnsRow}>
-                    <Pressable
-                      onPress={() => {
-                        hapticSuccess();
-                        void openPhoneDialer(gig.customerPhone);
-                      }}
-                      style={[styles.contactBtn, styles.callBtn]}>
-                      <Phone size={15} color={Colors.primary} />
-                      <Text numberOfLines={1} style={styles.callBtnText}>
-                        {t('callCustomerBtn')} · {formatSriLankaDisplayPhone(gig.customerPhone)}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        hapticSuccess();
-                        void openWhatsAppChat(
-                          gig.customerPhone,
-                          `Hi ${gig.customerName}, I saw your gig "${gig.title}" on Baas (${formatLkr(gig.budgetMinLkr)}-${formatLkr(gig.budgetMaxLkr)}) and can help!`
-                        );
-                      }}
-                      style={[styles.contactBtn, styles.waBtn]}>
-                      <MessageCircle size={15} color={Colors.textInverse} />
-                      <Text numberOfLines={1} style={styles.waBtnText}>
-                        {t('whatsappCustomerBtn')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </View>
+              )}
 
               {offerBanner ? (
                 <StatusBanner message={offerBanner.message} tone={offerBanner.tone} />
@@ -535,19 +544,25 @@ export function GigDetailModal({
                         style={styles.noteInput}
                       />
                     </View>
-
-                    <Button
-                      label={editingOffer ? t('gigUpdateOfferBtn') : t('gigSendOfferBtn')}
-                      disabled={!validAmount}
-                      onPress={handleSendOffer}
-                    />
                   </View>
                 )
               ) : null}
             </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+
+            {isComposingOffer ? (
+              <View
+                style={[
+                  styles.stickySendFooter,
+                  { paddingBottom: Math.max(Spacing.md, insets.bottom + Spacing.xs) },
+                ]}>
+                <Button
+                  label={editingOffer ? t('gigUpdateOfferBtn') : t('gigSendOfferBtn')}
+                  disabled={!validAmount}
+                  onPress={handleSendOffer}
+                />
+              </View>
+            ) : null}
+      </BottomSheetModal>
 
       {/* Enlarged Photo Lightbox */}
       <Modal
@@ -573,22 +588,28 @@ export function GigDetailModal({
 }
 
 const styles = StyleSheet.create({
-  modalRoot: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(11, 19, 36, 0.45)',
-  },
   sheet: {
-    width: '100%',
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: Colors.border,
+    paddingBottom: 0,
     overflow: 'hidden',
+  },
+  stickySendFooter: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  dragHandleWrap: {
+    alignItems: 'center',
+    paddingTop: Spacing.sm,
+    paddingBottom: 2,
+    backgroundColor: Colors.background,
+  },
+  dragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.border,
   },
   header: {
     flexDirection: 'row',
@@ -596,11 +617,46 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.md,
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     backgroundColor: Colors.background,
+  },
+  offersSummaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: 16,
+    backgroundColor: Colors.surfaceTint,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+  },
+  offersSummaryIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offersSummaryCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  offersSummaryTitle: {
+    fontFamily: Typography.fonts.headingSemiBold,
+    fontSize: 14,
+    color: Colors.textPrimary,
+  },
+  offersSummarySub: {
+    fontFamily: Typography.fonts.bodyRegular,
+    fontSize: 12.5,
+    color: Colors.textSecondary,
   },
   headerTitle: {
     flex: 1,

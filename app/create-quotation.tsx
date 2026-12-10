@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Calendar,
   Clock,
   MapPin,
   Plus,
@@ -47,6 +46,22 @@ const DURATION_PRESETS = [30, 60, 120, 180, 240] as const;
 function colomboDatePlusDays(days: number) {
   const d = new Date(Date.now() + 330 * 60_000 + days * 86_400_000);
   return d.toISOString().slice(0, 10);
+}
+
+const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function buildColomboCalendarDays(count = 14) {
+  return Array.from({ length: count }, (_, idx) => {
+    const offset = idx + 1;
+    const d = new Date(Date.now() + 330 * 60_000 + offset * 86_400_000);
+    return {
+      key: d.toISOString().slice(0, 10),
+      weekday: WEEKDAYS_SHORT[d.getUTCDay()],
+      dayNum: String(d.getUTCDate()),
+      month: MONTHS_SHORT[d.getUTCMonth()],
+    };
+  });
 }
 
 function clockLabelTo24Hour(clock: string) {
@@ -417,46 +432,53 @@ function ScopedQuotation({ bookingId }: { bookingId: string }) {
 
                     <Text style={styles.miniLabel}>{t('aiMaterials')}</Text>
                     {costs.materials.map((item, index) => (
-                      <View key={index} style={styles.materialRow}>
-                        <View style={styles.materialNameWrap}>
-                          <Input
-                            label={t('aiMaterialName')}
-                            value={item.name}
-                            placeholder={t('quoteItemNamePlaceholder')}
-                            maxLength={150}
-                            onChangeText={(name) =>
+                      <View key={index} style={styles.materialItemCard}>
+                        <View style={styles.materialItemHeader}>
+                          <Text style={styles.materialItemIndex}>#{index + 1}</Text>
+                          <Pressable
+                            onPress={() =>
                               updateCosts({
                                 ...costs,
-                                materials: costs.materials.map((row, at) => (at === index ? { ...row, name } : row)),
+                                materials: costs.materials.filter((_, at) => at !== index),
                               })
                             }
-                          />
+                            style={styles.removeMatBtn}
+                            hitSlop={8}>
+                            <Trash2 size={14} color={Colors.danger} />
+                          </Pressable>
                         </View>
-                        <View style={styles.materialCostWrap}>
-                          <Input
-                            label={t('aiMaterialCost')}
-                            value={item.cost}
-                            placeholder="0"
-                            keyboardType="decimal-pad"
-                            onChangeText={(cost) =>
-                              updateCosts({
-                                ...costs,
-                                materials: costs.materials.map((row, at) => (at === index ? { ...row, cost } : row)),
-                              })
-                            }
-                          />
+                        <View style={styles.materialInputsRow}>
+                          <View style={styles.materialNameWrap}>
+                            <Input
+                              label={t('aiMaterialName')}
+                              value={item.name}
+                              placeholder={t('quoteItemNamePlaceholder')}
+                              maxLength={150}
+                              containerStyle={styles.noMarginBottom}
+                              onChangeText={(name) =>
+                                updateCosts({
+                                  ...costs,
+                                  materials: costs.materials.map((row, at) => (at === index ? { ...row, name } : row)),
+                                })
+                              }
+                            />
+                          </View>
+                          <View style={styles.materialCostWrap}>
+                            <Input
+                              label={t('aiMaterialCost')}
+                              value={item.cost}
+                              placeholder="0"
+                              keyboardType="decimal-pad"
+                              containerStyle={styles.noMarginBottom}
+                              onChangeText={(cost) =>
+                                updateCosts({
+                                  ...costs,
+                                  materials: costs.materials.map((row, at) => (at === index ? { ...row, cost } : row)),
+                                })
+                              }
+                            />
+                          </View>
                         </View>
-                        <Pressable
-                          onPress={() =>
-                            updateCosts({
-                              ...costs,
-                              materials: costs.materials.filter((_, at) => at !== index),
-                            })
-                          }
-                          style={styles.removeMatBtn}
-                          hitSlop={6}>
-                          <Trash2 size={15} color={Colors.danger} />
-                        </Pressable>
                       </View>
                     ))}
 
@@ -583,59 +605,65 @@ function ScopedQuotation({ bookingId }: { bookingId: string }) {
 
               {/* 5. Proposed Schedule & Notes */}
               <Card radius="lg" padding="lg" style={styles.formCard}>
-                <Text style={styles.sectionLabel}>{t('directProposedSchedule')}</Text>
-                <View style={styles.chipsRow}>
-                  {[
-                    { days: 1, label: colomboDatePlusDays(1) },
-                    { days: 2, label: colomboDatePlusDays(2) },
-                    { days: 3, label: colomboDatePlusDays(3) },
-                  ].map((opt) => {
-                    const active = date === opt.label;
-                    return (
-                      <Pressable
-                        key={opt.days}
-                        onPress={() => {
-                          hapticSelect();
-                          setDate(opt.label);
-                          if (!time) setTime('09:00');
-                          setScheduleInvalid(false);
-                        }}
-                        style={[styles.chip, active && styles.chipActive]}>
-                        <Calendar size={12} color={active ? Colors.primary : Colors.textSecondary} />
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.twoCol}>
-                  <View style={styles.colHalf}>
-                    <Input
-                      label={t('directScheduleDate')}
-                      value={date}
-                      onChangeText={(v) => {
-                        setDate(v);
-                        setScheduleInvalid(false);
-                      }}
-                      placeholder="YYYY-MM-DD"
-                      maxLength={10}
-                      editable={!pending}
-                    />
-                  </View>
-                  <View style={styles.colHalf}>
-                    <Text style={styles.timeFieldLabel}>{t('directScheduleTime')}</Text>
+                <View style={styles.scheduleHeaderRow}>
+                  <Text style={styles.sectionLabel}>{t('directProposedSchedule')}</Text>
+                  {date || time ? (
                     <Pressable
                       onPress={() => {
                         hapticLight();
-                        setTimePickerOpen(true);
+                        setDate('');
+                        setTime('');
+                        setScheduleInvalid(false);
                       }}
-                      style={styles.timePickerBox}>
-                      <Clock size={15} color={Colors.primaryBright} />
-                      <Text style={[styles.timePickerText, !time && { color: Colors.textMuted }]}>
-                        {time || 'HH:MM'}
-                      </Text>
+                      hitSlop={8}>
+                      <Text style={styles.clearScheduleText}>{t('reset')}</Text>
                     </Pressable>
-                  </View>
+                  ) : null}
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.calendarStrip}>
+                  {buildColomboCalendarDays(14).map((day) => {
+                    const active = date === day.key;
+                    return (
+                      <Pressable
+                        key={day.key}
+                        onPress={() => {
+                          hapticSelect();
+                          setDate(day.key);
+                          if (!time) setTime('09:00');
+                          setScheduleInvalid(false);
+                        }}
+                        style={[styles.calendarDayCard, active && styles.calendarDayCardActive]}>
+                        <Text style={[styles.calendarDayWeekday, active && styles.calendarDayTextActive]}>
+                          {day.weekday}
+                        </Text>
+                        <Text style={[styles.calendarDayNum, active && styles.calendarDayTextActive]}>
+                          {day.dayNum}
+                        </Text>
+                        <Text style={[styles.calendarDayMonth, active && styles.calendarDayTextActive]}>
+                          {day.month}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.fieldBlock}>
+                  <Text style={styles.timeFieldLabel}>{t('directScheduleTime')}</Text>
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      setTimePickerOpen(true);
+                    }}
+                    style={styles.timePickerBox}>
+                    <Clock size={15} color={Colors.primaryBright} />
+                    <Text style={[styles.timePickerText, !time && { color: Colors.textMuted }]}>
+                      {time || 'HH:MM'}
+                    </Text>
+                  </Pressable>
                 </View>
 
                 <View style={styles.fieldBlock}>
@@ -846,17 +874,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  materialRow: {
+  materialItemCard: {
+    borderRadius: Radii.input,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    padding: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  materialItemHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  materialItemIndex: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.textSecondary,
+  },
+  materialInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: Spacing.sm,
+  },
+  noMarginBottom: {
+    marginBottom: 0,
   },
   materialNameWrap: { flex: 1.4, minWidth: 0 },
   materialCostWrap: { flex: 1, minWidth: 0 },
   removeMatBtn: {
-    width: 44,
-    height: 52,
-    borderRadius: Radii.input,
+    width: 28,
+    height: 28,
+    borderRadius: Radii.sm,
     borderWidth: 1,
     borderColor: Colors.borderError,
     backgroundColor: Colors.background,
@@ -979,6 +1028,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  scheduleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  clearScheduleText: {
+    fontFamily: Typography.fonts.bodySemiBold,
+    fontSize: Typography.sizes.caption,
+    color: Colors.primaryBright,
+  },
+  calendarStrip: {
+    gap: Spacing.sm,
+    paddingVertical: 2,
+  },
+  calendarDayCard: {
+    width: 58,
+    paddingVertical: 10,
+    borderRadius: Radii.input,
+    borderWidth: 1.25,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    gap: 2,
+  },
+  calendarDayCardActive: {
+    borderColor: Colors.primaryBright,
+    backgroundColor: Colors.surfaceTint,
+  },
+  calendarDayWeekday: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 11,
+    color: Colors.textSecondary,
+  },
+  calendarDayNum: {
+    fontFamily: Typography.fonts.headingBold,
+    fontSize: 17,
+    color: Colors.textPrimary,
+  },
+  calendarDayMonth: {
+    fontFamily: Typography.fonts.bodyMedium,
+    fontSize: 11,
+    color: Colors.textSecondary,
+  },
+  calendarDayTextActive: {
+    color: Colors.primary,
   },
   timePickerText: {
     fontFamily: Typography.fonts.bodySemiBold,

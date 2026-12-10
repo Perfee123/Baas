@@ -1,8 +1,15 @@
 import type { CustomerJobItem } from '@/context/AppStateContext';
+import {
+  calculateDistanceKm,
+  matchesSearchQuery,
+  tryResolveAreaCoordinates,
+} from '@/utils/locationCoords';
 import type { ContactPreference } from '@/types/database';
 
 export type GigUrgency = 'normal' | 'urgent' | 'emergency';
 export type GigSortOption = 'priority' | 'budget_high' | 'nearest';
+
+export const WORKER_GIG_RADIUS_KM = 15;
 
 export interface OpenCustomerGig {
   id: string;
@@ -13,6 +20,7 @@ export interface OpenCustomerGig {
   area: string;
   address: string;
   distanceKm: number;
+  distanceResolved?: boolean;
   budgetMinLkr: number;
   budgetMaxLkr: number;
   priorityBoostLkr: number;
@@ -58,8 +66,8 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 0.3 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/e24de9e1-6df4-4866-a336-b4add66b91d0/work-1.jpg?v=20261209',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000012/work-1.jpg?v=20261209',
     ],
     notes: 'Gate keypad access ready. Please bring PTFE tape and spare 15mm brass angle valves.',
   },
@@ -87,8 +95,8 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 0.36 * HOUR_MS,
     responsesCount: 2,
     photoUrls: [
-      'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/3134c0b4-dae0-400c-9903-0f8e6956108e/work-1.jpg?v=20261209',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000018/work-1.jpg?v=20261209',
     ],
     notes: 'Bring an insulation tester / multimeter and spare Orange 32A MCB if available.',
   },
@@ -116,7 +124,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 0.6 * HOUR_MS,
     responsesCount: 2,
     photoUrls: [
-      'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/3134c0b4-dae0-400c-9903-0f8e6956108e/work-2.jpg?v=20261209',
     ],
     notes: 'Fans and LED track rail already purchased in boxes. 8ft ladder is at home.',
   },
@@ -144,7 +152,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 0.85 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1631545806609-e36f389c0e88?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/91a72f92-10de-410c-8961-8b0a56724d77/work-2.jpg?v=20261209',
     ],
   },
   {
@@ -171,7 +179,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 1.2 * HOUR_MS,
     responsesCount: 2,
     photoUrls: [
-      'https://images.unsplash.com/photo-1581578731548-c6464f3c3d64?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000019/work-2.jpg?v=20261209',
     ],
   },
   {
@@ -198,7 +206,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 1.5 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/16a48056-cb83-4e74-885e-f7305de31143/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -225,7 +233,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 2 * HOUR_MS,
     responsesCount: 3,
     photoUrls: [
-      'https://images.unsplash.com/photo-1581092918056-0c4c3acd3789?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/91a72f92-10de-410c-8961-8b0a56724d77/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -252,7 +260,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 3 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/511606d3-8ccf-4810-b79e-62dbda3e8e47/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -279,7 +287,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 4 * HOUR_MS,
     responsesCount: 4,
     photoUrls: [
-      'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/6a6cdeff-f408-4828-8764-e5220107705a/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -306,7 +314,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 5 * HOUR_MS,
     responsesCount: 0,
     photoUrls: [
-      'https://images.unsplash.com/photo-1558904541-efa843a96f01?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/7df82450-5291-42cd-83e0-9c4bfffd1203/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -333,7 +341,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 6 * HOUR_MS,
     responsesCount: 2,
     photoUrls: [
-      'https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/fe7cd807-8637-4e08-adfc-03d2920d3f7c/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -360,7 +368,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 18 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/511606d3-8ccf-4810-b79e-62dbda3e8e47/work-2.jpg?v=20261209',
     ],
   },
   {
@@ -387,7 +395,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 0.65 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000011/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -414,7 +422,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 2.2 * HOUR_MS,
     responsesCount: 2,
     photoUrls: [
-      'https://images.unsplash.com/photo-1631545806609-e36f389c0e88?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000013/work-1.jpg?v=20261209',
     ],
   },
   {
@@ -441,7 +449,7 @@ export const DUMMY_OPEN_GIGS: OpenCustomerGig[] = [
     postedAtMs: NOW_MS - 7 * HOUR_MS,
     responsesCount: 1,
     photoUrls: [
-      'https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?auto=format&fit=crop&w=900&q=80',
+      'https://wtqiciatreddlwwjdgrk.supabase.co/storage/v1/object/public/worker-portfolio/11000001-0001-4000-8000-000000000017/work-1.jpg?v=20261209',
     ],
   },
 ];
@@ -460,7 +468,11 @@ function extractShortArea(address: string) {
   return parts[parts.length - 1] || address;
 }
 
-export function buildWorkerOpenGigs(customerJobs: CustomerJobItem[]): OpenCustomerGig[] {
+export function buildWorkerOpenGigs(
+  customerJobs: CustomerJobItem[],
+  workerArea?: string | null
+): OpenCustomerGig[] {
+  const workerCoords = tryResolveAreaCoordinates(workerArea);
   const userGigs: OpenCustomerGig[] = customerJobs
     .filter((job) => job.bookingType === 'public_post' && job.status === 'open' && !job.isGigPaused)
     .map((job, idx) => {
@@ -474,6 +486,12 @@ export function buildWorkerOpenGigs(customerJobs: CustomerJobItem[]): OpenCustom
       const urgency: GigUrgency =
         job.priorityBoostLkr >= 1000 ? 'emergency' : job.priorityBoostLkr > 0 ? 'urgent' : 'normal';
       const createdMs = Date.parse(job.createdAt);
+      const gigCoords = tryResolveAreaCoordinates(job.address);
+      const distanceResolved = Boolean(workerCoords && gigCoords);
+      const distanceKm =
+        workerCoords && gigCoords
+          ? calculateDistanceKm(workerCoords, gigCoords)
+          : Number((1.2 + (idx % 4) * 0.6).toFixed(1));
       return {
         id: job.id,
         title: job.title,
@@ -482,7 +500,8 @@ export function buildWorkerOpenGigs(customerJobs: CustomerJobItem[]): OpenCustom
         categoryName: job.categoryName,
         area: extractShortArea(job.address),
         address: job.address,
-        distanceKm: Number((1.2 + (idx % 4) * 0.6).toFixed(1)),
+        distanceKm,
+        distanceResolved,
         budgetMinLkr: budget,
         budgetMaxLkr: Math.round(budget * 1.2),
         priorityBoostLkr: job.priorityBoostLkr,
@@ -500,10 +519,8 @@ export function buildWorkerOpenGigs(customerJobs: CustomerJobItem[]): OpenCustom
       };
     });
 
-  const seenIds = new Set(userGigs.map((g) => g.id));
-  const combined = [...userGigs, ...DUMMY_OPEN_GIGS.filter((g) => !seenIds.has(g.id))];
   // Always prioritize Emergency -> Urgent -> Normal by default
-  return combined.sort((a, b) => {
+  return userGigs.sort((a, b) => {
     const urgDiff = URGENCY_WEIGHT[b.urgency] - URGENCY_WEIGHT[a.urgency];
     if (urgDiff !== 0) return urgDiff;
     return b.postedAtMs - a.postedAtMs;
@@ -519,11 +536,16 @@ export function sortAndFilterWorkerGigs(
     myTradeOnly?: boolean;
     urgencyFilter?: 'all' | 'urgent_plus' | GigUrgency;
     sortBy?: GigSortOption;
+    maxDistanceKm?: number;
   }
 ): OpenCustomerGig[] {
+  const maxKm = options.maxDistanceKm ?? WORKER_GIG_RADIUS_KM;
   const q = (options.search ?? '').trim().toLowerCase();
   const tradeSet = new Set((options.myTradeSlugs ?? []).map((s) => s.toLowerCase()));
   const filtered = gigs.filter((gig) => {
+    if (gig.distanceResolved && gig.distanceKm > maxKm) {
+      return false;
+    }
     if (options.myTradeOnly && tradeSet.size > 0 && !tradeSet.has(gig.categorySlug.toLowerCase())) {
       return false;
     }
@@ -542,9 +564,14 @@ export function sortAndFilterWorkerGigs(
       return false;
     }
     if (!q) return true;
-    return [gig.title, gig.description, gig.area, gig.address, gig.categoryName, gig.customerName].some(
-      (field) => field.toLowerCase().includes(q)
-    );
+    return matchesSearchQuery(q, [
+      gig.title,
+      gig.description,
+      gig.area,
+      gig.address,
+      gig.categoryName,
+      gig.customerName,
+    ]);
   });
 
   const sortBy = options.sortBy ?? 'priority';

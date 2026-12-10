@@ -117,7 +117,8 @@ export async function listDirectBookings(
   client: BookingClient, list: BookingList, limit: number, presentation: 'requests' | 'chat' | 'bookings' = 'requests',
   { customerId, workerId }: { customerId?: string; workerId?: string } = {},
 ) {
-  const columns = 'id,title,worker_id,request_worker_name,issue_description,area,scheduled_for,status,worker_accepted_at,updated_at';
+  const columns =
+    'id,title,customer_id,worker_id,request_worker_name,issue_description,area,scheduled_for,status,worker_accepted_at,updated_at';
   const projections = {
     chat: `${columns},messages(body,created_at)`,
     requests: `${columns},booking_quotations(total_lkr,decision)`,
@@ -170,7 +171,33 @@ export async function listDirectBookings(
       // Fall back cleanly if get_chat_participants migration hasn't been applied yet.
     }
   }
-  return { bookings: page, hasMore: data.length > limit };
+  let resultBookings = page;
+  if (presentation === 'chat') {
+    const partnerKey = (item: DirectBookingListItem) => {
+      const row = item as DirectBookingListItem & { customer_id?: string };
+      return workerId
+        ? (row.customer_id ?? item.participant?.customer_name ?? item.id)
+        : (item.worker_id ?? item.request_worker_name ?? item.id);
+    };
+
+    const withoutEmptyRejected = page.filter(
+      (item) => !(item.status === 'rejected' && (!item.messages || item.messages.length === 0))
+    );
+
+    resultBookings = withoutEmptyRejected.filter((item) => {
+      if (item.status !== 'rejected' && item.status !== 'cancelled') return true;
+      const partner = partnerKey(item);
+      const itemTime = Date.parse(item.updated_at) || 0;
+      const hasReplacement = withoutEmptyRejected.some((other) => {
+        if (other.id === item.id || partnerKey(other) !== partner) return false;
+        if (other.status !== 'rejected' && other.status !== 'cancelled') return true;
+        return (Date.parse(other.updated_at) || 0) > itemTime;
+      });
+      return !hasReplacement;
+    });
+  }
+
+  return { bookings: resultBookings, hasMore: data.length > limit };
 }
 
 export async function getDirectBooking(client: BookingClient, id: string) {

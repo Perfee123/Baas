@@ -65,7 +65,7 @@ export function DirectBookingCard({ booking, worker, category, canPay, workerVie
   const canRateFromCard =
     !workerView && canPay && (status === 'completed' || status === 'awaiting_balance');
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [ratedRating, setRatedRating] = useState<number | null>(null);
+  const [ratedReview, setRatedReview] = useState<{ rating: number; comment: string | null } | null>(null);
 
   return (
     <View style={card.jobCard}>
@@ -162,13 +162,19 @@ export function DirectBookingCard({ booking, worker, category, canPay, workerVie
           </Pressable>
         ) : null}
         {canRateFromCard ? (
-          ratedRating ? (
-            <View style={[card.outlineFullBtn, { borderColor: '#FDE68A', backgroundColor: Colors.warningBg }]}>
+          ratedReview ? (
+            <Pressable
+              accessibilityRole="button"
+              style={[card.outlineFullBtn, { borderColor: '#FDE68A', backgroundColor: Colors.warningBg }]}
+              onPress={() => {
+                hapticLight();
+                setReviewOpen(true);
+              }}>
               <Star size={14} color={Colors.amber} fill={Colors.amber} />
               <Text style={[card.outlineFullBtnText, { color: Colors.textPrimary }]}>
-                {t('ratedLabel')} ★ {ratedRating}
+                {t('ratedLabel')} ★ {ratedReview.rating} · {t('editGigBtn')}
               </Text>
-            </View>
+            </Pressable>
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -192,8 +198,10 @@ export function DirectBookingCard({ booking, worker, category, canPay, workerVie
           workerAvatar={partyAvatar}
           workerRole={categoryLabel}
           verified={Boolean(partyVerified)}
+          initialRating={ratedReview?.rating}
+          initialComment={ratedReview?.comment}
           onClose={() => setReviewOpen(false)}
-          onSubmitted={(rev) => setRatedRating(rev.rating)}
+          onSubmitted={(rev) => setRatedReview(rev)}
         />
       ) : null}
     </View>
