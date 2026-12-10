@@ -11,9 +11,46 @@
 
 ---
 
+## App Preview
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/customer-home.png" alt="Customer Home & Active Booking" width="220" /><br/>
+        <sub><b>Customer Home</b><br/>Active tracker & quick search</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/browse-pros.png" alt="Browse Verified Pros" width="220" /><br/>
+        <sub><b>Browse Pros</b><br/>Filter by trade, rating & LKR rate</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/job-overview.png" alt="Job Overview & Card/Cash Payment" width="220" /><br/>
+        <sub><b>Job Overview & Checkout</b><br/>5-stage milestone & Card/Cash pay</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/live-timer.png" alt="Live Job Timer" width="220" /><br/>
+        <sub><b>Live Job Timer</b><br/>Real-time elapsed work clock</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/worker-dashboard.png" alt="Worker Dashboard" width="220" /><br/>
+        <sub><b>Worker Dashboard</b><br/>Stats, upcoming jobs & nearby gigs</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="./assets/screenshots/worker-gigs.png" alt="Worker Open Gigs" width="220" /><br/>
+        <sub><b>Open Customer Gigs</b><br/>Urgency filters & instant offers</sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+---
+
 ## Highlights
 
-- **Customer Experience** — Search and filter skilled tradespeople by category, area, and rating; book directly or post a public gig; compare worker offers; follow live job progress; confirm completion; pay via Card or Cash; download PDF invoices; and leave reviews.
+- **Customer Experience** — Search and filter skilled tradespeople by category, area, and rating; book directly or post a public gig; compare worker offers; follow live 5-stage progress; confirm completion; pay via Card or Cash; download PDF invoices; and leave reviews.
 - **Worker (Pro) Experience** — Guided onboarding and verification, live availability toggle, nearby customer gig discovery, offer submission and management, quotation builder, live job timer, and earnings tracking.
 - **In-App Messaging** — Real-time job threads with photo sharing, quotation approvals, negotiation, and quick phone/WhatsApp handoffs.
 - **Trilingual & Local-First** — Full **English**, **සිංහල (Sinhala)**, and **தமிழ் (Tamil)** support with Sri Lankan Rupee (`LKR`) formatting and district/city coverage.
